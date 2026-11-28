@@ -1,0 +1,66 @@
+--- a/suffix-tree.cpp
++++ b/suffix-tree.cpp
+@@ -11,6 +11,7 @@
+ 
+ #include <sys/stat.h>
+ #include <fcntl.h>
++#include <unistd.h>
+ #include <sys/types.h>
+ #include <errno.h>
+ #include <assert.h>
+@@ -182,8 +183,12 @@
+ 
+   int id()
+   {
+-    if (this) { return m_nodeid; }
+-    return 0;
++    return m_nodeid;
++  }
++
++  static int idOrZero(SuffixNode *node)
++  {
++    return node ? node->id() : 0;
+   }
+ 
+   void setPrintParent(int min_match_len)
+@@ -478,14 +483,14 @@
+   void printNodeFlat(ostream & out, SuffixNode * node)
+   {
+     out << node->id()           << "\t"
+-        << node->m_parent->id() << "\t"
+-        << node->m_suffix->id() << "\t"
++        << SuffixNode::idOrZero(node->m_parent) << "\t"
++        << SuffixNode::idOrZero(node->m_suffix) << "\t"
+         << node->m_start        << "\t"
+         << node->m_end          << "\t";
+ 
+     for (int i = 0; i < basecount; i++)
+     {
+-      out << node->m_children[i]->id() << "\t";
++      out << SuffixNode::idOrZero(node->m_children[i]) << "\t";
+     }
+ 
+ 	out << node->m_start << "\t" << node->m_end << "\t"; 
+@@ -1152,7 +1157,7 @@
+     
+   aux_data[origid].length = node->len();
+   aux_data[origid].numleaves = node->m_numleaves;
+-  aux_data[origid].printParent = id2addr(node->m_printParent->id());
++  aux_data[origid].printParent = id2addr(SuffixNode::idOrZero(node->m_printParent));
+ 
+   TextureAddress myaddress(id2addr(origid));
+ 
+@@ -1208,11 +1213,11 @@
+   writeAddress(arr, myaddress);
+   TextureAddress newaddr = arrayToAddress(arr);
+ 
+-  TextureAddress parent(id2addr(node->m_parent->id()));
++  TextureAddress parent(id2addr(SuffixNode::idOrZero(node->m_parent)));
+   writeAddress(nd->parent, parent);
+   assert(arrayToAddress(nd->parent).data == parent.data);
+ 
+-  TextureAddress suffix(id2addr(node->m_suffix->id()));
++  TextureAddress suffix(id2addr(SuffixNode::idOrZero(node->m_suffix)));
+   writeAddress(nd->suffix, suffix);
+   assert(arrayToAddress(nd->suffix).data == suffix.data);
+ 

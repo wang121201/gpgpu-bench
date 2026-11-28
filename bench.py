@@ -1,0 +1,167 @@
+"""Build and exercise native CUDA benchmarks in a fresh output directory."""
+import argparse
+import ctypes
+import os
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+from catalog import SUITES
+from checks import validate
+
+HERE = Path(__file__).resolve().parent
+ROOT = Path(os.environ.get("BENCH_ROOT", HERE)).resolve()
+CUDA = Path(os.environ.get("CUDA_HOME", "/usr/local/cuda-11.8"))
+NVCC = CUDA / "bin/nvcc"
+ARCH = os.environ.get("CUDA_ARCH", "sm_89")
+
+def command(argv, cwd, log, timeout=300):
+    print("+", *argv, file=log, flush=True)
+    subprocess.run(argv, cwd=cwd, stdout=log, stderr=subprocess.STDOUT,
+                   timeout=timeout, check=True)
+
+def source_dir(suite, name, case, work, log):
+    source = ROOT / case.directory
+    patch = HERE / "patches" / f"{suite}-{name}.patch"
+    if not patch.is_file():
+        return source
+    stage = work / "source"
+    # Copy compilation inputs only. Installed sources and weights stay untouched.
+    for directory, dirs, files in os.walk(source):
+        dirs[:] = [d for d in dirs if not d.startswith(("trace", "checkpoint", ".")) and d != "data"]
+        for entry in files:
+            file = Path(directory) / entry
+            if file.suffix in {".h", ".hh", ".cuh", ".cu", ".c", ".cpp"}:
+                dest = stage / file.relative_to(source)
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(file, dest)
+    command(["patch", "--batch", "--forward", "--fuzz=0", "-p1", "-i", patch], stage, log)
+    return stage
+
+def meschach(work, log):
+    src = ROOT / "rodinia_3.1/cuda/leukocyte/meschach_lib"
+    dst = work / "meschach"
+    dst.mkdir()
+    for file in src.iterdir():
+        if file.suffix in {".h", ".c"}:
+            shutil.copy(file, dst)
+    for filename in ("makefile", "machine.h"):
+        shutil.copy(src / "MACHINES/Linux" / filename, dst / filename)
+    command(["make", "-j1", "all"], dst, log)
+    return dst
+
+def build(suite, name, case, work, log):
+    source = source_dir(suite, name, case, work, log)
+    flags = case.flags.split()
+    libs = case.libraries.split()
+    if suite == "polybench":
+        flags += ["-I" + str(ROOT / "PolyBench-ACC/CUDA/utilities")]
+    if name == "leukocyte":
+        lib = meschach(work, log)
+        flags = ["-I" + str(lib)]
+        libs.append(str(lib / "meschach.a"))
+    objects = []
+    for index, unit in enumerate(case.sources.split()):
+        file = source / unit
+        obj = work / f"{index}.o"
+        if file.suffix == ".cu":
+            compiler = [NVCC, "-arch=" + ARCH]
+        else:
+            compiler = ["gcc" if file.suffix == ".c" else "g++", "-fopenmp", "-I" + str(CUDA / "include")]
+        command([*compiler, "-O2", *flags, "-c", file, "-o", obj], source, log)
+        objects.append(obj)
+    binary = work / name
+    command([NVCC, "-arch=" + ARCH, *objects, *libs, "-o", binary], source, log)
+    return binary
+
+def launcher(suite, name, case, work, binary):
+    source = ROOT / case.directory
+    cwd = work / "run" / case.directory
+    cwd.mkdir(parents=True)
+    args = case.args.split()
+    if suite == "rodinia":
+        data = ROOT / "rodinia_3.1/data"
+        (work / "run/rodinia_3.1/data").symlink_to(data, target_is_directory=True)
+        for i, arg in enumerate(args):
+            if arg.startswith("@"):
+                file = data / arg[1:]
+                if not file.is_file():
+                    raise ValueError(f"missing input {file}")
+                args[i] = str(file)
+        if name == "nn":
+            shutil.copyfile(source / "filelist_4", cwd / "filelist_4")
+        if name == "mummergpu":
+            seq = "ACGTTGCAAGTCGATCCGTATGCACTGA"
+            (cwd / "reference.fa").write_text(">reference\n" + seq + "\n")
+            (cwd / "query.fa").write_text(">query\n" + seq + "\n")
+    elif suite == "tango":
+        if not (source / "data").is_dir():
+            raise ValueError(f"missing inputs in {source}/data")
+        (cwd / "data").symlink_to(source / "data", target_is_directory=True)
+    script = work / "run.sh"
+    script.write_text("#!/bin/sh\nset -eu\ncd " + shlex.quote(str(cwd)) +
+                      "\nexec " + shlex.join([str(binary), *args]) + "\n")
+    script.chmod(0o755)
+    return script, cwd
+
+def check_gpu(parser):
+    try:
+        runtime = ctypes.CDLL(str(CUDA / "lib64/libcudart.so"))
+        count = ctypes.c_int()
+        status = runtime.cudaGetDeviceCount(ctypes.byref(count))
+        if status or count.value == 0:
+            parser.error(f"no visible CUDA device (cudaGetDeviceCount status {status})")
+    except OSError as exc:
+        parser.error(str(exc))
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=["build", "check", "list"])
+    parser.add_argument("cases", nargs="*", help="suite or suite/case")
+    opts = parser.parse_args()
+    selected = []
+    for suite, cases in SUITES.items():
+        for name, case in cases.items():
+            key = f"{suite}/{name}"
+            if not opts.cases or suite in opts.cases or key in opts.cases:
+                selected.append((suite, name, case))
+    available = set(SUITES) | {f"{s}/{n}" for s, cases in SUITES.items() for n in cases}
+    if set(opts.cases) - available:
+        parser.error("unknown selection: " + ", ".join(sorted(set(opts.cases) - available)))
+    if opts.action == "list":
+        for s, n, _ in selected:
+            print(f"{s}/{n}")
+        return 0
+    if not NVCC.is_file():
+        parser.error(f"nvcc missing from {CUDA}/bin; set CUDA_HOME")
+    if opts.action == "check":
+        check_gpu(parser)
+    base = HERE / ".build"
+    base.mkdir(exist_ok=True)
+    run = Path(tempfile.mkdtemp(prefix=opts.action + "-", dir=base))
+    print(f"Artifacts: {run}", flush=True)
+    failures = 0
+    for suite, name, case in selected:
+        work = run / suite / name
+        work.mkdir(parents=True)
+        try:
+            with (work / "build.log").open("w") as log:
+                binary = build(suite, name, case, work, log)
+            script, cwd = launcher(suite, name, case, work, binary)
+            if opts.action == "check":
+                output = work / "run.log"
+                with output.open("w") as runlog:
+                    command([script], cwd, runlog)
+                validate(suite, name, output.read_text(errors="replace"), cwd, ROOT / "rodinia_3.1/data")
+            print(f"PASS {suite}/{name}", flush=True)
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            print(f"FAIL {suite}/{name}  {exc}", flush=True)
+            failures += 1
+    print(f"{len(selected) - failures}/{len(selected)} passed", flush=True)
+    return int(bool(failures))
+
+if __name__ == "__main__":
+    sys.exit(main())

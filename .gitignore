@@ -1,0 +1,12 @@
+*
+!/.gitignore
+!/Makefile
+!/README.md
+!/bench.py
+!/catalog.py
+!/patches/
+!/patches/*.patch
+!/checks.py
+!/verify_inputs.py
+!/replay-first.sh
+!/.gitattributes
