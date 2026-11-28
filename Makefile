@@ -11,3 +11,12 @@ verify-inputs:
 .PHONY: graph-deps
 graph-deps:
 	./prepare-graph-deps.sh
+
+.PHONY: clean
+clean:
+	@set -e; cd "$$(dirname -- "$(MAKEFILE_LIST)")"; \
+	rm -rf -- __pycache__; \
+	if [ -d .build ] && [ ! -L .build ]; then \
+		rm -rf -- .build/build-* .build/check-*; \
+		find .build -maxdepth 0 -empty -delete; \
+	fi

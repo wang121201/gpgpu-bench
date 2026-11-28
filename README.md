@@ -37,6 +37,8 @@ make build CASES=mars
 
 Each invocation prints a fresh directory under `.build/`. Each case contains a binary, a `run.sh` launcher, and its build log. Checks also keep the runtime output and any CPU reference logs. The launcher accepts replacement arguments and otherwise uses the tested inputs. Keep its artifact directory in place. Only the staged compilation copies receive compatibility patches. External sources, input data, downloaded libraries, binaries, logs and traces stay outside Git. `make verify-inputs` fingerprints 887 external source and input files.
 
+`make clean` removes all generated build and check directories (`.build/build-*` and `.build/check-*`), including their launchers, logs and replay traces. It also clears the checkout’s Python cache. External suite trees, the graph dependency cache and separately named audit directories are preserved.
+
 ## Native coverage on XMU
 
 | Suite | Default | Additional | What the runs check |
