@@ -6,37 +6,37 @@ export MAKE
 make_modes = $(firstword -$(MAKEFLAGS))
 recursive_recipe = $(if $(or $(findstring n,$(make_modes)),$(findstring q,$(make_modes)),$(findstring t,$(make_modes))),,+)
 check check-extra build:
-	$(recursive_recipe)$(PYTHON) bench.py $@ $(CASES)
+	$(recursive_recipe)$(PYTHON) runner/bench.py $@ $(CASES)
 
 ifdef BENCH_RUN
 compile/graph/MIS compile/graph/GCL: | graph-deps
 
 compile/%: FORCE
-	@$(PYTHON) bench.py _compile "$*"
+	@$(PYTHON) runner/bench.py _compile "$*"
 
 .PHONY: FORCE
 FORCE:
 endif
 
 list:
-	$(PYTHON) bench.py $@ $(CASES)
+	$(PYTHON) runner/bench.py $@ $(CASES)
 
 .PHONY: prepare
 prepare:
-	PYTHON="$(PYTHON)" ./prepare-inputs.sh
+	PYTHON="$(PYTHON)" ./scripts/prepare-inputs.sh
 
 .PHONY: verify-inputs
 verify-inputs:
-	$(PYTHON) verify_inputs.py
+	$(PYTHON) runner/verify_inputs.py
 
 .PHONY: graph-deps
 graph-deps:
-	./prepare-graph-deps.sh
+	./scripts/prepare-graph-deps.sh
 
 .PHONY: clean
 clean:
 	@set -e; cd "$$(dirname -- "$(MAKEFILE_LIST)")"; \
-	rm -rf -- __pycache__; \
+	rm -rf -- __pycache__ runner/__pycache__; \
 	if [ -d .build ] && [ ! -L .build ]; then \
 		rm -rf -- .build/build-* .build/check-*; \
 		find .build -maxdepth 0 -empty -delete; \

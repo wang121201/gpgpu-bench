@@ -2,6 +2,8 @@
 
 Build and run the CUDA applications in Rodinia 3.1, PolyBench-ACC, Mars, GraphApplications and Tango GPU from external source trees. XMU uses Linux x86-64, GCC 11.4.0, NVIDIA driver 550.163.01 and compute capability 8.9. The texture compatibility patches use CUDA texture objects on both CUDA 11.8 and 12.8.
 
+The Python benchmark runner, workload catalog, and result checks live in `runner/`. Shell scripts for downloading inputs, preparing graph dependencies, and replaying traces live in `scripts/`. CUDA compatibility patches live in `patches/`.
+
 ## Build and run
 
 A fresh clone downloads the required suites and input data into the checkout on the first build or check. The downloader verifies each new suite against its pinned source and input fingerprints before making it available to the build. For an existing installation, set `BENCH_ROOT` to the parent containing the directories below.
@@ -32,7 +34,7 @@ Use `make prepare` to download all five suites without compiling. Each new suite
 
 The default goal is `check`, so `make -j32` also builds and checks the default cases. GNU Make schedules up to 32 independent workload builds. Each workload compiles its translation units in order. Each target then runs its GPU checks one at a time on the selected GPU. For binaries and launchers only, use `make -j32 build`. Plain `make` builds serially. The defaults are `CUDA_HOME=/usr/local/cuda-11.8` and `CUDA_ARCH=sm_89`.
 
-`make list` lists the applications and executable variants. `make check` compiles each from source, runs it, and checks its result. `make check-extra` builds and runs the additional inputs and parameters in `catalog.py`. Both exit nonzero if any selected case fails. Use `CASES` to select suites or individual workloads.
+`make list` lists the applications and executable variants. `make check` compiles each from source, runs it, and checks its result. `make check-extra` builds and runs the additional inputs and parameters in `runner/catalog.py`. Both exit nonzero if any selected case fails. Use `CASES` to select suites or individual workloads.
 
 ```sh
 make check CASES='rodinia/bfs graph/APSP tango/ResNet'
@@ -74,7 +76,7 @@ Using the CUDA 11.8 baseline, the first kernel of one workload from each suite w
 # RUN_DIR is the absolute directory printed by make check.
 ACCEL_SIM_ROOT="$HOME/nvidiagds/simulators/accelsim2.0"
 PROFILE="$ACCEL_SIM_ROOT/util/tuner/tune_rtx4000ada/stable"
-./replay-first.sh "$RUN_DIR/mars/MatrixMul/run.sh" "$ACCEL_SIM_ROOT" "$PROFILE"
+./scripts/replay-first.sh "$RUN_DIR/mars/MatrixMul/run.sh" "$ACCEL_SIM_ROOT" "$PROFILE"
 ```
 
 The script uses the XMU tracer's `CUDA_INJECTION64_PATH` interface and checks for a completed single-kernel replay with positive instruction count. Full applications may be much more expensive to simulate. The default Jacobi 1D workload launched 20,000 kernels. Full-application replay and hardware timing accuracy require separate measurements.

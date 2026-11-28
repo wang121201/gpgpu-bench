@@ -14,8 +14,8 @@ from pathlib import Path
 from catalog import SUITES, extra_case
 from checks import validate
 
-HERE = Path(__file__).resolve().parent
-ROOT = Path(os.environ.get("BENCH_ROOT", HERE)).resolve()
+PROJECT = Path(__file__).resolve().parents[1]
+ROOT = Path(os.environ.get("BENCH_ROOT", PROJECT)).resolve()
 CUDA = Path(os.environ.get("CUDA_HOME", "/usr/local/cuda-11.8"))
 NVCC = CUDA / "bin/nvcc"
 ARCH = os.environ.get("CUDA_ARCH", "sm_89")
@@ -30,7 +30,7 @@ def source_dir(suite, name, case, work, log):
     if not source.is_dir():
         raise ValueError(f"missing {source}; set BENCH_ROOT to the directory containing the external suites")
     patch_name = "CCL" if suite == "graph" and name.startswith("CCL-") else name
-    patch = HERE / "patches" / f"{suite}-{patch_name}.patch"
+    patch = PROJECT / "patches" / f"{suite}-{patch_name}.patch"
     if not patch.is_file():
         return source
     stage = work / "source"
@@ -45,7 +45,7 @@ def source_dir(suite, name, case, work, log):
                 dest.write_bytes(file.read_bytes().replace(b"\r\n", b"\n"))
     patches = [patch]
     if b'#include "bench_texture.cuh"' in patch.read_bytes():
-        patches.append(HERE / "patches/cuda-texture-object.patch")
+        patches.append(PROJECT / "patches/cuda-texture-object.patch")
     for change in patches:
         command(["patch", "--batch", "--forward", "--fuzz=0", "-p1", "-i", change], stage, log)
     return stage
@@ -238,10 +238,10 @@ def main():
     if "mars" in suites or any(suite == "graph" and name in ("APSP", "GCU", "PR") for suite, name, _ in selected):
         suites.add("rodinia")  # These applications include headers bundled with Rodinia.
     env = dict(os.environ, BENCH_ROOT=str(ROOT), PYTHON=sys.executable)
-    prepared = subprocess.run([HERE / "prepare-inputs.sh", *sorted(suites)], env=env)
+    prepared = subprocess.run([PROJECT / "scripts/prepare-inputs.sh", *sorted(suites)], env=env)
     if prepared.returncode:
         return 1
-    base = HERE / ".build"
+    base = PROJECT / ".build"
     base.mkdir(exist_ok=True)
     run = Path(tempfile.mkdtemp(prefix=opts.action + "-", dir=base))
     print(f"Artifacts: {run}", flush=True)
@@ -249,7 +249,7 @@ def main():
     env.update(BENCH_ACTION=opts.action, BENCH_RUN=str(run))
     # Pass GNU Make's inherited jobserver descriptors to the compilation submake.
     compiled = subprocess.run([os.environ.get("MAKE", "make"), "--no-print-directory",
-                               "-k", "PYTHON=" + sys.executable, *keys], cwd=HERE, env=env,
+                               "-k", "PYTHON=" + sys.executable, *keys], cwd=PROJECT, env=env,
                               close_fds=False)
     failures = 0
     for suite, name, case in selected:

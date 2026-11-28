@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Fetch the externally distributed sources and inputs used by the native runner.
 set -euo pipefail
-here=$(cd "$(dirname "$0")" && pwd)
-root=$(realpath -m "${BENCH_ROOT:-$here}")
+project=$(cd "$(dirname "$0")/.." && pwd)
+root=$(realpath -m "${BENCH_ROOT:-$project}")
 python=${PYTHON:-python3}
 
 prepare() (
@@ -58,7 +58,7 @@ prepare() (
             mkdir "$work/$dir"
             tar -xf "$work/archive" --no-same-owner --no-same-permissions --strip-components=1 -C "$work/$dir"
         fi
-        BENCH_ROOT="$work" "$python" "$here/verify_inputs.py" "$suite"
+        BENCH_ROOT="$work" "$python" "$project/runner/verify_inputs.py" "$suite"
         mv -T -- "$work/$dir" "$root/$dir"
         exit 0
     done

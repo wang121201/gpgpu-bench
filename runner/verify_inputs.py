@@ -6,7 +6,7 @@ from pathlib import Path
 
 from catalog import SUITES, EXTRA_ARGS
 
-ROOT = Path(os.environ.get("BENCH_ROOT", Path(__file__).resolve().parent)).resolve()
+ROOT = Path(os.environ.get("BENCH_ROOT", Path(__file__).resolve().parents[1])).resolve()
 EXTENSIONS = {".h", ".hh", ".c", ".cu", ".cuh", ".cpp"}
 EXPECTED = {
     "graph": "042eaf28e60cd19001fd45bbd5fde2f99c15a1f1d29d232cdf87dd96c4e8f2e2",

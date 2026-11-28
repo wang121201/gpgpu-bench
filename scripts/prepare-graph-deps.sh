@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Build external, user-local headers and libraries for GraphApplications MIS and GCL.
 set -euo pipefail
-here=$(cd "$(dirname "$0")" && pwd)
-dest=${BENCH_DEPS:-${BENCH_ROOT:-$here}/.graph-deps}
+project=$(cd "$(dirname "$0")/.." && pwd)
+dest=${BENCH_DEPS:-${BENCH_ROOT:-$project}/.graph-deps}
 mkdir -p "$dest"
 dest=$(realpath "$dest")
 exec 9>"$dest/.prepare.lock"
