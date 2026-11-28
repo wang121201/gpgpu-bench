@@ -1,0 +1,19 @@
+--- a/resnet_host.cu
++++ b/resnet_host.cu
+@@ -2486,9 +2486,8 @@
+ 
+         freeMemory(Layer_FC_Weights);
+-        freeMemory(Layer_OutNeurons_CPU);
+         freeMemory(Layer1_Weights_CPU);
+ #endif
+ /******************************************************** testing predicted class ************/
+-        float max = 0.0;int index = 0;
++        float max = Layer_OutNeurons_CPU[0]; int index = 0;
+         DEBUGPRINT(("Predicted Class \n")); 
+ 	for(int i=0;i < 1000;i++)
+@@ -2501,4 +2500,5 @@
+ 	} 
+         printf("Predicted Class (index) = %d\n",index);
++        freeMemory(Layer_OutNeurons_CPU);
+         DEBUGPRINT(("DONE\n"));
+ 	exit(0);

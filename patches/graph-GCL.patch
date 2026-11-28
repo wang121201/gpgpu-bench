@@ -1,0 +1,12 @@
+--- a/clustercuda.cu
++++ b/clustercuda.cu
+@@ -44,7 +44,8 @@
+ 
+ using namespace clu;
+ using namespace std;
+-using namespace thrust;
++using thrust::device_vector;
++using thrust::raw_pointer_cast;
+ 
+ //We stop trying to increase the modularity if we drop below 10 percent of the modularity of the best encountered clustering.
+ #define MATCH_ITERATIONS 64

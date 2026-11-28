@@ -1,0 +1,60 @@
+--- a/ccl_le.cu
++++ b/ccl_le.cu
+@@ -17,7 +17,7 @@
+ #include <cmath>
+ #include <limits>
+ 
+-#include <cutil_inline.h>
++
+ 
+ #define NOMINMAX
+ 
+@@ -201,7 +201,7 @@
+ 		exit(1);
+ 	}
+ 
+-	cudaSetDevice(cutGetMaxGflopsDeviceId());
++	cudaSetDevice(0);
+ 
+ 	vector<int> image;
+ 	int W, degree_of_connectivity, threshold;
+--- a/ccl_np.cu
++++ b/ccl_np.cu
+@@ -17,7 +17,7 @@
+ #include <cmath>
+ #include <limits>
+ 
+-#include <cutil_inline.h>
++
+ 
+ #define NOMINMAX
+ 
+@@ -173,7 +173,7 @@
+ 		exit(1);
+ 	}
+ 
+-	cudaSetDevice(cutGetMaxGflopsDeviceId());
++	cudaSetDevice(0);
+ 
+ 	vector<int> image;
+ 	int W, degree_of_connectivity, threshold;
+--- a/ccl_dpl.cu
++++ b/ccl_dpl.cu
+@@ -17,7 +17,7 @@
+ #include <cmath>
+ #include <limits>
+ 
+-#include <cutil_inline.h>
++
+ 
+ #define NOMINMAX
+ 
+@@ -219,7 +219,7 @@
+ 		exit(1);
+ 	}
+ 
+-	cudaSetDevice(cutGetMaxGflopsDeviceId());
++	cudaSetDevice(0);
+ 
+ 	vector<int> image;
+ 	int W, degree_of_connectivity, threshold;

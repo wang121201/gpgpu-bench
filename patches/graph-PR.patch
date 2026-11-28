@@ -1,0 +1,77 @@
+--- a/main.cu
++++ b/main.cu
+@@ -69,46 +69,18 @@
+ }
+ 
+ int mysplit(char *p, char split, PR_KEY_T *key, PR_VAL_T *val) {
+-  int i = 0;
+-  char str[DST_SIZE];
+-
+   key->src = -1;
+   val->dst = -1;
+-  
+-  if(*p == '#' || *p=='\n')
+-    return 0;
+-  char *p1;
+-  p1 = p;
+-
+-  // key->src
+-  for(i = 0; (unsigned char)(*p - '0') <= 9 || *p == '-'; i++, p++) {
+-    str[i] = *p;
+-  }
+-  str[i] = '\0';
+-  key->src = atoi(str);
+-   
+-  if( i <= 0) {
+-    //printf("Error in format of your edge file i: %d, p: %s", i,p1);
+-    //exit(-1);
+-    return 0;
+-  }
+-
+-  // tab
+-  while(*p == split)
+-    p++;
+-  // val->is_v
+-  if(*p == 'v') {
+-    val->is_v = true;
+-    p++;
+-  } else {
+-    val->is_v = false;
+-  }
+-  // val->dst
+-  for(i = 0; (unsigned char)(*p - '0') <= 9 || *p == '.' || *p == 'E' || *p == 'e' || *p == '+' || *p == '-'; i++, p++) {
+-    str[i] = *p;
+-  }
+-  str[i] = '\0';
+-  val->dst = atof(str);
++  char *next;
++  long src = strtol(p, &next, 10);
++  if (next == p || *next != split) return 0;
++  while (*next == split) ++next;
++  val->is_v = (*next == 'v');
++  if (val->is_v) ++next;
++  char *end;
++  val->dst = strtof(next, &end);
++  if (end == next) return 0;
++  key->src = src;
+ 
+   return 1;
+ }
+@@ -177,7 +149,7 @@
+         int fileSize = ftell(fp) + 1;
+         rewind(fp);
+         h_filebuf = (char*)malloc(fileSize);
+-        fread(h_filebuf, fileSize, 1, fp);
++        h_filebuf[fread(h_filebuf, 1, fileSize - 1, fp)] = 0;
+         fclose(fp);
+ 
+ 	char *p = h_filebuf;
+@@ -218,7 +190,7 @@
+ 	int fileSize_v = ftell(pr_in) + 1;
+ 	rewind(pr_in);
+ 	h_filebuf_v = (char*)malloc(fileSize_v); 
+-	fread(h_filebuf_v, fileSize_v, 1, pr_in);
++	h_filebuf_v[fread(h_filebuf_v, 1, fileSize_v - 1, pr_in)] = 0;
+ 	fclose(pr_in);
+ 
+ 	char *p_v = h_filebuf_v;	

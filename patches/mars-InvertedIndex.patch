@@ -1,0 +1,26 @@
+--- a/main.cu
++++ b/main.cu
+@@ -67,6 +67,6 @@
+ 			strcmp(namelist[i]->d_name, "..") != 0)
+ 		{
+-			filelist[count].name = strdup(dirname);
+-			strcat(filelist[count].name, namelist[i]->d_name);
++			filelist[count].name = (char*)malloc(strlen(dirname) + strlen(namelist[i]->d_name) + 2);
++			sprintf(filelist[count].name, "%s/%s", dirname, namelist[i]->d_name);
+ 				
+ 			struct stat finfo;
+@@ -93,6 +93,5 @@
+ 	{
+ 		free(filelist[i].name);
+-		munmap(filelist[i].data, filelist[i].size+1);
+-		//free(filelist[i].data);
++		free(filelist[i].data);
+         close(filelist[i].fd);
+ 	}
+@@ -170,5 +169,5 @@
+ 		{
+ 			int blockSize = 1024;
+-			if (offset + blockSize > filelist[i].size) blockSize = filelist[i].size - offset;
++			if (offset + blockSize >= filelist[i].size) blockSize = filelist[i].size - 1 - offset;
+ 			p += blockSize;
+ 			for (; *p != '\n' && *p != '\0'; p++);

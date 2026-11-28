@@ -1,53 +1,71 @@
 # Native CUDA benchmarks for RTX 4000 Ada
 
-Build and run Rodinia 3.1, Tango GPU, and PolyBench-ACC CUDA from external source trees. The reference environment is Linux x86-64, CUDA 11.8.89, GCC 11.4.0, and NVIDIA driver 550.163.01. The Makefile defaults to `sm_89` and `/usr/local/cuda-11.8`. Rodinia uses legacy CUDA interfaces, including texture references. Keep this toolchain for comparable binaries and traces.
+Build and run the CUDA applications in Rodinia 3.1, PolyBench-ACC, Mars, GraphApplications and Tango GPU from external source trees. The XMU reference environment uses Linux x86-64, CUDA 11.8.89, GCC 11.4.0, NVIDIA driver 550.163.01 and compute capability 8.9. CUDA 11.8 supports the legacy texture references these workloads use.
 
-## Reproduce the native run
+## Build and run
 
-Install or unpack the following directories under one parent. Point `BENCH_ROOT` to that parent, or put the directories beside the Makefile. GNU Make, Python 3.8+, GNU patch, gcc/g++, and the CUDA toolkit are required.
+Place the following directories under one parent and set `BENCH_ROOT` to its absolute path. On XMU the parent is `~/nvidiagds/simulators/gpgpu-bench`. The checkout containing this Makefile can live separately.
 
-| Directory | Reference source |
+| Directory | Source |
 | --- | --- |
-| `rodinia_3.1` | [UVA Rodinia 3.1](https://www.cs.virginia.edu/~skadron/lava/rodinia/downloads.html). The XMU archive is `rodinia.tar.bz2`, SHA-256 `faebac7c11ed8f8fcf6bf2d7e85c3086fc2d11f72204d6dfc28dc5b2e8f2acfd`. |
-| `Tango` | [Tango-DNNbench at 59db699](https://gitlab.com/Tango-DNNbench/Tango/-/tree/59db69914bf5391b8f39b8b8463482794afe3956). Include each model's `GPU/<model>/data` directory. |
-| `PolyBench-ACC` | [Cavazos Lab at 70ea4ca](https://github.com/cavazos-lab/PolyBench-ACC/tree/70ea4ca9047dc4ec9c3ca79b4c91b3b2cc1510e7). Uses the CUDA implementations and the suite's `MINI_DATASET` dimensions. |
+| `rodinia_3.1` | UVA Rodinia 3.1, with the `data` directory. XMU archive `rodinia.tar.bz2`, SHA-256 `faebac7c11ed8f8fcf6bf2d7e85c3086fc2d11f72204d6dfc28dc5b2e8f2acfd`. [UVA distribution](https://www.cs.virginia.edu/~skadron/lava/rodinia/downloads.html) |
+| `PolyBench-ACC` | CUDA benchmarks and utilities at revision `70ea4ca`. [Cavazos Lab](https://github.com/cavazos-lab/PolyBench-ACC/tree/70ea4ca9047dc4ec9c3ca79b4c91b3b2cc1510e7) |
+| `Mars` | Original CUDA distribution, with `sample_apps/BIN_TMPL`. XMU archive `Mars.zip`, SHA-256 `e92ec02ddf42fe2fd53836cf56cd600edee96489e2466690b4d50e70048d5014`. [HKUST Mars](https://cse.hkust.edu.hk/gpuqp/Mars.html) |
+| `GraphBench` | GraphApplications at revision `8b91028`, with its supplied graphs and images. [GraphApplications](https://github.com/qiuminxu/GraphApplications/tree/8b910288c0966af856b23bb24127c3cd43fb7a61) |
+| `Tango` | Tango-DNNbench at revision `59db699`, including each model's `GPU/<model>/data` directory. [Tango-DNNbench](https://gitlab.com/Tango-DNNbench/Tango/-/tree/59db69914bf5391b8f39b8b8463482794afe3956) |
+
+Install GNU Make, GCC/G++, Python 3.8+, GNU patch, the CUDA toolkit and the Boost program-options and iostreams development libraries. The graph dependency target downloads checksum-pinned CUSP headers and builds oneTBB 2020.3 under `$BENCH_ROOT/.graph-deps` using Bash, curl, tar, sha256sum and flock. It reuses an existing installation. The Makefile defaults to `CUDA_HOME=/usr/local/cuda-11.8` and `CUDA_ARCH=sm_89`.
 
 ```sh
-export BENCH_ROOT=/path/to/benchmark-suites
-export CUDA_VISIBLE_DEVICES=0
+# XMU
+export BENCH_ROOT="$HOME/nvidiagds/simulators/gpgpu-bench"
+cd "$BENCH_ROOT/codex-native"
+export CUDA_VISIBLE_DEVICES=3
+make graph-deps
 make verify-inputs
-make list
 make check
+make check-extra
 ```
 
-`make check` builds each binary from source, runs the selected input on a visible GPU, checks its output, and exits nonzero on failure. Each invocation prints a fresh artifact directory under `.build/`. Each case contains its compiler log, binary, executable `run.sh`, runtime log, and output directory. The launcher sets the working directory and input arguments required by that benchmark. It can be invoked from another directory. Keep its build directory in place.
+`make list` lists the applications and executable variants. `make check` compiles each from source, runs it, and checks its result. `make check-extra` builds and runs the additional inputs and parameters in `catalog.py`. Both exit nonzero if any selected case fails. Use `CASES` to select suites or individual workloads.
 
 ```sh
-make check CASES='rodinia/bfs tango/GRU polybench/gemm'
-make build CASES=tango
+make check CASES='rodinia/bfs graph/APSP tango/ResNet'
+make check-extra CASES='polybench/gemm graph/PR'
+make build CASES=mars
 ```
 
-`make build` produces binaries and launchers for later execution. `make verify-inputs` checks SHA-256 fingerprints of 295 Rodinia, 380 Tango, and 45 PolyBench source or input files. All 720 matched the archive or upstream Git objects listed above. Rodinia mummergpu receives a small host C++ patch in its private build directory. Its generated 28-base exact-match input has a known answer. Leukocyte rebuilds Meschach from source with its bundled Linux configuration. CFD uses the helper headers supplied with Rodinia.
+Each invocation prints a fresh directory under `.build/`. Each case contains a binary, a `run.sh` launcher, and its build log. Checks also keep the runtime output and any CPU reference logs. The launcher accepts replacement arguments and otherwise uses the tested inputs. Keep its artifact directory in place. Only the staged compilation copies receive compatibility patches. External sources, input data, downloaded libraries, binaries, logs and traces stay outside Git. `make verify-inputs` fingerprints 887 external source and input files.
 
-## Qualification on XMU
+## Native coverage on XMU
 
-On 2026-11-28, `make check` passed 55 of 55 execution cases on an NVIDIA RTX 4000 Ada Generation. A second execution of each binary under Nsight Systems 2024.6.2 recorded at least one GPU kernel with positive duration and passed the same output checks.
+| Suite | Default | Additional | What the runs check |
+| --- | ---: | ---: | --- |
+| Rodinia 3.1 | 28 | 24 | Includes all four CFD binaries, both particle filters and both SRAD versions. BFS checks every distance, Gaussian checks the linear-system residual, and CFD checks all output rows. Other cases use built-in checks, output files or completion markers. Additional cases include 193K CFD, 819,200-point k-means and a 1,024 × 1,024 image using the 9/7 wavelet transform. |
+| PolyBench-ACC CUDA | 21 | 21 | Each program reports zero mismatches under its own CPU/GPU comparison at both MINI and SMALL sizes. |
+| Mars | 8 | 4 | All eight sample applications return results. MatrixMul compares ten printed CPU/GPU entries and SimilarityScore compares its ten printed scores. The PageView applications use generated web logs. |
+| GraphApplications | 10 | 9 | Covers all eight applications, including three connected-component implementations. APSP compares the full 4,096 × 4,096 matrix. CCL compares all labels to its host implementations. PageRank checks one update on 16 and 16,384 nodes. MIS checks independence and maximality. GCO checks for conflicting edges on a generated 1,024-vertex graph in two coloring modes. |
+| Tango GPU | 6 | 0 | Runs each model on its supplied input. AlexNet and ResNet compare predicted classes with their CPU implementations. CifarNet compares all nine printed scores. GRU, LSTM and SqueezeNet check the emitted inference result. |
 
-| Suite | Native cases | Checks |
-| --- | ---: | --- |
-| Rodinia 3.1 | 28 | Includes four CFD executables and both particle filters. BFS compares every distance to a CPU traversal. Gaussian checks the linear-system residual. Huffman, hybridsort, and LUD exercise their own verifiers. Other cases use their documented results, output files, or completion markers. |
-| Tango GPU | 6 | All four CNNs and both recurrent models produced their expected form of inference output. Classification accuracy across a labeled dataset is outside this smoke run. |
-| PolyBench-ACC CUDA | 21 | All 21 programs reported zero CPU/GPU mismatches under their original per-program thresholds. |
+The default baseline covers 73 application/variant cases. The additional profiles cover 58 input or parameter choices. These runs establish execution on the reference GPU. Full dataset sweeps, model accuracy, and numerical equivalence for programs with completion-only checks remain unmeasured. The Graph APSP launcher derives a corrected header from the supplied edge list. GCO's two externally hosted example matrices are outside the tested inputs.
 
 ## Trace-driven simulation
 
-The first launch of Rodinia Gaussian, Tango GRU, and PolyBench Jacobi 1D was captured on Ada and replayed with the XMU Accel-Sim build and matching RTX 4000 Ada profile. The three replays completed with 4,738, 106,000, and 20,447 simulated instructions respectively. This establishes first-launch trace and opcode compatibility for those three cases. Full-application replay and hardware timing accuracy require separate tests.
+The first kernel of one workload from each suite was captured on Ada and replayed with the XMU Accel-Sim build and RTX 4000 Ada configuration.
+
+| Workload | Retired simulated instructions |
+| --- | ---: |
+| Rodinia Gaussian | 4,738 |
+| PolyBench Jacobi 1D | 20,447 |
+| Mars MatrixMul | 32,768 |
+| Graph PageRank | 3,310 |
+| Tango GRU | 106,000 |
 
 ```sh
-# Set RUN_DIR to the artifact directory printed by make check.
-ACCEL_SIM_ROOT=/path/to/accelsim2.0
+# RUN_DIR is the absolute directory printed by make check.
+ACCEL_SIM_ROOT="$HOME/nvidiagds/simulators/accelsim2.0"
 PROFILE="$ACCEL_SIM_ROOT/util/tuner/tune_rtx4000ada/stable"
-./replay-first.sh "$RUN_DIR/rodinia/gaussian/run.sh" "$ACCEL_SIM_ROOT" "$PROFILE"
+./replay-first.sh "$RUN_DIR/mars/MatrixMul/run.sh" "$ACCEL_SIM_ROOT" "$PROFILE"
 ```
 
-The script uses the XMU tracer's `CUDA_INJECTION64_PATH` interface, groups one launch into a text trace, and requires a completed replay with positive instruction count. It writes a fresh replay directory beside the launcher. Native smoke inputs can still be expensive to simulate end to end. For example, the PolyBench Jacobi 1D input launched 20,000 kernels on XMU.
+The script uses the XMU tracer's `CUDA_INJECTION64_PATH` interface and checks for a completed single-kernel replay with positive instruction count. Full applications may be much more expensive to simulate. The default Jacobi 1D workload launched 20,000 kernels. Full-application replay and hardware timing accuracy require separate measurements.

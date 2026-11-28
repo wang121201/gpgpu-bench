@@ -1,0 +1,9 @@
+--- a/main.cu
++++ b/main.cu
+@@ -349,5 +349,5 @@
+     strcpy(d->srcFilename, argv[0]);
+     if (argc == 1) { // only one filename supplyed
+-        d->outFilename = (char *)malloc(strlen(d->srcFilename)+4);
++        d->outFilename = (char *)malloc(strlen(d->srcFilename) + sizeof(".dwt"));
+         strcpy(d->outFilename, d->srcFilename);
+         strcpy(d->outFilename+strlen(d->srcFilename), ".dwt");

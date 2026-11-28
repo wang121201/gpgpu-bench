@@ -1,5 +1,6 @@
-"""Native smoke inputs and translation units from the three CUDA suites."""
-from dataclasses import dataclass
+"""Native smoke inputs and translation units from the CUDA suites."""
+from dataclasses import dataclass, replace
+from classic import MARS_APPS, MARS_SOURCES
 
 @dataclass(frozen=True)
 class Case:
@@ -63,4 +64,57 @@ for group, entries in [
         POLYBENCH[name] = Case(f"PolyBench-ACC/CUDA/{group}/{name}", (stem or name) + ".cu",
                                flags="-DMINI_DATASET")
 
-SUITES = {"rodinia": RODINIA, "tango": TANGO, "polybench": POLYBENCH}
+MARS = {n: Case("Mars/sample_apps/" + n, MARS_SOURCES, args, "-D__OUTPUT__") for n, args in MARS_APPS.items()}
+GRAPH = {
+    "AGM": Case("GraphBench/AGM", "graph.cu matchcpu.cu matchgpu.cu match.cpp", "-r -d 0 -a 1 -m 6 @AGM/data/coAuthorsCiteseer.graph.bz2", "-I.", "-lboost_iostreams -lboost_program_options -lcuda"),
+    "APSP": Case("GraphBench/APSP", "apsp.cu apsp_gold.cpp", flags="-DVERIFY"),
+    "GCL": Case("GraphBench/GCL", "clustercuda.cu clu.cpp cluster.cpp clustertbb.cpp vis.cpp coarsen.cpp coarsentbb.cpp graph.cpp match.cpp matchtbb.cpp", "-a 1 -m 2 @GCL/data/coAuthorsCiteseer.graph.bz2", "-I. -DNDEBUG", "-ltbb -lboost_iostreams -lboost_program_options -lcuda"),
+    "GCO": Case("GraphBench/GCO", "graphColoring.cu graphDriver.cpp", "0 0 0 0 0 0 0 2 64 ring.mtx n n"),
+    "GCU": Case("GraphBench/GCU", "Example.cu", "@GCU/data/flower.txt"),
+    "MIS": Case("GraphBench/MIS", "maximal_independent_set.cu", "64", "-std=c++17"),
+    "PR": Case("GraphBench/PR", MARS_SOURCES, "@PR/PageRank/sample.txt pr.in pr.out 16 1"),
+}
+for variant in ("le", "np", "dpl"):
+    GRAPH["CCL-" + variant] = Case("GraphBench/CCL", "ccl_" + variant + ".cu", "@CCL/data/input.dat")
+
+SUITES = {"rodinia": RODINIA, "tango": TANGO, "polybench": POLYBENCH, "mars": MARS, "graph": GRAPH}
+
+# A second input or parameter set for workloads with a useful bounded alternative.
+EXTRA_ARGS = {
+    "rodinia": {
+        "backprop": "8192", "bfs": "@bfs/graph4096.txt",
+        "dwt2d": "rgb.bmp -d 1024x1024 -f -9 -l 3",
+        "gaussian": "-f @gaussian/matrix16.txt", "heartwall": "@heartwall/test.avi 4",
+        "hotspot": "512 2 8 @hotspot/temp_512 @hotspot/power_512 output.out",
+        "hotspot3D": "64 8 8 @hotspot3D/power_64x8 @hotspot3D/temp_64x8 output.out",
+        "kmeans": "-o -i @kmeans/819200.txt", "lavaMD": "-boxes1d 5",
+        "leukocyte": "@leukocyte/testfile.avi 2", "lud": "-s 512 -v",
+        "myocyte": "30 1 0", "nn": "filelist_4 -r 10 -lat 35 -lng 85", "nw": "512 10",
+        "pathfinder": "8192 120 20", "srad_v1": "8 0.5 502 458",
+        "srad_v2": "1024 1024 0 127 0 127 0.5 8",
+        "streamcluster": "5 20 64 4096 4096 100 none output.txt 1",
+    },
+    "mars": {"Kmeans": "4096 3 16", "MatrixMul": "64 64", "SimilarityScore": "64 64",
+             "StringMatch": "@BIN_TMPL/SM_BIN/sample.txt www"},
+    "graph": {
+        "AGM": "-r -d 0 -a 1 -m 6 @AGM/data/in-2004.graph.bz2",
+        "GCL": "-a 1 -m 2 @GCL/data/belgium.osm.graph.bz2",
+        "GCO": "0 0 0 0 1 1 0 4 64 ring.mtx n n",
+        "GCU": "@GCU/data/person.txt", "MIS": "128",
+        "PR": "@PR/PageRank/s14.edge pr.in pr.out 16384 1",
+    },
+}
+for name in RODINIA:
+    if "euler3d" in name:
+        EXTRA_ARGS["rodinia"][name] = "@cfd/fvcorr.domn.193K"
+    if name.startswith("particlefilter_"):
+        EXTRA_ARGS["rodinia"][name] = "-x 128 -y 128 -z 8 -np 1024"
+for name in GRAPH:
+    if name.startswith("CCL-"):
+        EXTRA_ARGS["graph"][name] = "@CCL/data/trojan.dat"
+
+def extra_case(suite, name, case):
+    if suite == "polybench":
+        return replace(case, flags="-DSMALL_DATASET")
+    args = EXTRA_ARGS.get(suite, {}).get(name)
+    return replace(case, args=args) if args else None

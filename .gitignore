@@ -10,3 +10,5 @@
 !/verify_inputs.py
 !/replay-first.sh
 !/.gitattributes
+!/prepare-graph-deps.sh
+!/classic.py

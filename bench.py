@@ -1,6 +1,7 @@
 """Build and exercise native CUDA benchmarks in a fresh output directory."""
 import argparse
 import ctypes
+import classic
 import os
 import shlex
 import shutil
@@ -9,7 +10,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from catalog import SUITES
+from catalog import SUITES, extra_case
 from checks import validate
 
 HERE = Path(__file__).resolve().parent
@@ -25,7 +26,8 @@ def command(argv, cwd, log, timeout=300):
 
 def source_dir(suite, name, case, work, log):
     source = ROOT / case.directory
-    patch = HERE / "patches" / f"{suite}-{name}.patch"
+    patch_name = "CCL" if suite == "graph" and name.startswith("CCL-") else name
+    patch = HERE / "patches" / f"{suite}-{patch_name}.patch"
     if not patch.is_file():
         return source
     stage = work / "source"
@@ -37,7 +39,7 @@ def source_dir(suite, name, case, work, log):
             if file.suffix in {".h", ".hh", ".cuh", ".cu", ".c", ".cpp"}:
                 dest = stage / file.relative_to(source)
                 dest.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(file, dest)
+                dest.write_bytes(file.read_bytes().replace(b"\r\n", b"\n"))
     command(["patch", "--batch", "--forward", "--fuzz=0", "-p1", "-i", patch], stage, log)
     return stage
 
@@ -57,6 +59,17 @@ def build(suite, name, case, work, log):
     source = source_dir(suite, name, case, work, log)
     flags = case.flags.split()
     libs = case.libraries.split()
+    if suite == "mars" or (suite == "graph" and name in ("APSP", "GCU", "PR")):
+        flags.append("-I" + str(ROOT / "rodinia_3.1/cuda/huffman"))
+    if suite == "graph" and name in ("APSP", "GCU"):
+        flags.append("-I" + str(ROOT / "rodinia_3.1/cuda/hybridsort"))
+    deps = Path(os.environ.get("BENCH_DEPS", ROOT / ".graph-deps")).resolve()
+    if name == "GCL":
+        flags.append("-I" + str(deps / "tbb-include"))
+        libdir = str(deps / "tbb-lib")
+        libs = ["-L" + libdir, "-Xlinker", "-rpath", "-Xlinker", libdir, *libs]
+    if name == "MIS":
+        flags.append("-I" + str(deps / "cusp"))
     if suite == "polybench":
         flags += ["-I" + str(ROOT / "PolyBench-ACC/CUDA/utilities")]
     if name == "leukocyte":
@@ -97,15 +110,42 @@ def launcher(suite, name, case, work, binary):
             seq = "ACGTTGCAAGTCGATCCGTATGCACTGA"
             (cwd / "reference.fa").write_text(">reference\n" + seq + "\n")
             (cwd / "query.fa").write_text(">query\n" + seq + "\n")
+    elif suite in ("graph", "mars"):
+        args = classic.prepare(suite, name, args, ROOT, cwd)
     elif suite == "tango":
         if not (source / "data").is_dir():
             raise ValueError(f"missing inputs in {source}/data")
         (cwd / "data").symlink_to(source / "data", target_is_directory=True)
     script = work / "run.sh"
     script.write_text("#!/bin/sh\nset -eu\ncd " + shlex.quote(str(cwd)) +
-                      "\nexec " + shlex.join([str(binary), *args]) + "\n")
+                      "\nif [ \"$#\" -eq 0 ]; then set -- " + shlex.join(args) + "; fi\nexec " + shlex.quote(str(binary)) + ' "$@"\n')
     script.chmod(0o755)
     return script, cwd
+
+def compare_host(suite, name, case, work, cwd, gpu):
+    cc_cases = {"AlexNet", "ResNet", "CifarNet"}
+    if not (name.startswith("CCL-") or (suite == "tango" and name in cc_cases)):
+        return
+    src = work / "source"
+    if not src.is_dir():
+        src = ROOT / case.directory
+    ref = work / "cpu-reference"
+    if name.startswith("CCL-"):
+        cmd = ["g++", "-O2", src / case.sources.replace(".cu", ".cpp")]
+        args = [str(ROOT / "GraphBench" / case.args[1:])]
+    elif name == "CifarNet":
+        cmd = ["g++", "-O2", "-x", "c++", src / "CN_cpp.cu"]
+        args = ["1"]
+    else:
+        cmd = [NVCC, "-O2", "-arch=" + ARCH, "-DCPU", src / case.sources]
+        args = ["1"]
+    with (work / "cpu-build.log").open("w") as log:
+        command([*cmd, "-o", ref], cwd, log)
+    output = work / "cpu.log"
+    with output.open("w") as log:
+        command(["env", "CUDA_VISIBLE_DEVICES=", ref, *args], cwd, log)
+    classic.compare_cpu_output(name, output.read_text(), gpu)
+
 
 def check_gpu(parser):
     try:
@@ -119,7 +159,7 @@ def check_gpu(parser):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["build", "check", "list"])
+    parser.add_argument("action", choices=["build", "check", "check-extra", "list"])
     parser.add_argument("cases", nargs="*", help="suite or suite/case")
     opts = parser.parse_args()
     selected = []
@@ -127,17 +167,25 @@ def main():
         for name, case in cases.items():
             key = f"{suite}/{name}"
             if not opts.cases or suite in opts.cases or key in opts.cases:
+                if opts.action == "check-extra":
+                    case = extra_case(suite, name, case)
+                    if case is None:
+                        if key in opts.cases:
+                            parser.error(f"no additional profile for {key}")
+                        continue
                 selected.append((suite, name, case))
     available = set(SUITES) | {f"{s}/{n}" for s, cases in SUITES.items() for n in cases}
     if set(opts.cases) - available:
         parser.error("unknown selection: " + ", ".join(sorted(set(opts.cases) - available)))
+    if not selected:
+        parser.error("no cases match this profile and selection")
     if opts.action == "list":
         for s, n, _ in selected:
             print(f"{s}/{n}")
         return 0
     if not NVCC.is_file():
         parser.error(f"nvcc missing from {CUDA}/bin; set CUDA_HOME")
-    if opts.action == "check":
+    if opts.action in ("check", "check-extra"):
         check_gpu(parser)
     base = HERE / ".build"
     base.mkdir(exist_ok=True)
@@ -151,11 +199,13 @@ def main():
             with (work / "build.log").open("w") as log:
                 binary = build(suite, name, case, work, log)
             script, cwd = launcher(suite, name, case, work, binary)
-            if opts.action == "check":
+            if opts.action in ("check", "check-extra"):
                 output = work / "run.log"
                 with output.open("w") as runlog:
                     command([script], cwd, runlog)
-                validate(suite, name, output.read_text(errors="replace"), cwd, ROOT / "rodinia_3.1/data")
+                report = output.read_text(errors="replace")
+                validate(suite, name, report, cwd, ROOT / "rodinia_3.1/data", case)
+                compare_host(suite, name, case, work, cwd, report)
             print(f"PASS {suite}/{name}", flush=True)
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
             print(f"FAIL {suite}/{name}  {exc}", flush=True)

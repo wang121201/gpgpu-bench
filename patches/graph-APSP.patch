@@ -1,0 +1,52 @@
+--- a/apsp.cu
++++ b/apsp.cu
+@@ -29,6 +29,7 @@
+ 
+ // Project includes
+ #include <cutil.h>
++#include <helper_timer.h>
+ 
+ // Kernel includes
+ #include "apsp_kernel.h"
+@@ -86,7 +87,7 @@
+ void runTest(int argc, char** argv)
+ {
+     printf("Final APSP Optimized (column-major)\n");
+-    CUT_DEVICE_INIT(argc,argv);
++    CUDA_SAFE_CALL(cudaSetDevice(0));
+ 
+  
+     // allocate host memory for matrices A
+@@ -120,9 +121,9 @@
+ 
+     
+     // create and start timer
+-    unsigned int timer = 0;
+-    CUT_SAFE_CALL(cutCreateTimer(&timer));
+-    CUT_SAFE_CALL(cutStartTimer(timer));
++    StopWatchInterface *timer = NULL;
++    sdkCreateTimer(&timer);
++    sdkStartTimer(&timer);
+ 
+     // call our recursive function
+     floydWarshall(d_A,0, WA);
+@@ -134,7 +135,7 @@
+     CUDA_SAFE_CALL(cudaThreadSynchronize());
+ 
+     // stop and destroy timer
+-    CUT_SAFE_CALL(cutStopTimer(timer));
++    sdkStopTimer(&timer);
+     
+     // allocate mem for the result on host side
+     float * h_C = (float*) malloc(mem_size_A);
+@@ -142,8 +143,8 @@
+     // copy result from device to host
+     CUDA_SAFE_CALL(cudaMemcpy(h_C, d_A, mem_size_A, cudaMemcpyDeviceToHost) );
+     
+-    printf("Processing time: %f (ms) \n", cutGetTimerValue(timer));
+-    CUT_SAFE_CALL(cutDeleteTimer(timer));
++    printf("Processing time: %f (ms) \n", sdkGetTimerValue(&timer));
++    sdkDeleteTimer(&timer);
+ 
+ #ifdef VERIFY
+     // compute reference solution

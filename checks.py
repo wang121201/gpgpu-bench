@@ -1,11 +1,13 @@
 """Validate the outputs emitted by the pinned native smoke workloads."""
 import math
+import classic
 import re
 from collections import deque
+from catalog import SUITES
 
 RODINIA_MARKERS = {
     "backprop": r"Training done", "b+tree": r"Total time:",
-    "dwt2d": r"Writing to 192.bmp.dwt.b", "heartwall": r"frame progress:\s*0 1",
+    "heartwall": r"frame progress:\s*0 1",
     "hotspot": r"Ending simulation", "huffman": r"PASS! vectors are matching!",
     "hybridsort": r"Checking result\.\.\.PASSED", "kmeans": r"Number of Iteration: [1-9]",
     "lavaMD": r"GPU MEM: COPY OUT", "leukocyte": r"Cells detected: [1-9]\d*",
@@ -48,21 +50,31 @@ def bfs(graph, result):
     expected = [f"{i}) cost:{value}" for i, value in enumerate(distance)]
     require(result.read_text().splitlines() == expected, "BFS distance mismatch")
 
-def validate(suite, name, report, cwd, data):
+def validate(suite, name, report, cwd, data, case=None):
+    case = case or SUITES[suite][name]
     require(not re.search(r"file not found|failed to |no CUDA-capable device|illegal memory access|verification failed|dismatch at", report, re.I),
             "application reported an error")
-    if suite == "polybench":
+    if suite in ("mars", "graph"):
+        classic.validate(suite, name, report, cwd)
+    elif suite == "polybench":
         counts = re.findall(r"^(?:Non-Matching CPU-GPU Outputs.*|Number of misses):\s*(\d+)\s*$", report, re.M)
         require(counts == ["0"], "missing or nonzero CPU/GPU comparison")
     elif suite == "tango":
         require(re.search(TANGO_MARKERS[name], report, re.M), "missing inference result")
+    elif name == "dwt2d":
+        args = case.args.split()
+        width, height = map(int, args[2].split("x"))
+        for channel in "rgb":
+            output = f"{args[0]}.dwt.{channel}"
+            require(f"Writing to {output}" in report and (cwd / output).stat().st_size == width * height,
+                    f"incomplete wavelet output {output}")
     elif name == "bfs":
-        bfs(data / "bfs/graph65536.txt", cwd / "result.txt")
+        bfs(data / case.args.lstrip("@"), cwd / "result.txt")
     elif name == "gaussian":
         text = re.search(r"The final solution is:\s*\n([^\n]+)", report)
         require(text, "missing solution")
         vector = list(map(float, text[1].split()))
-        raw = list(map(float, (data / "gaussian/matrix4.txt").read_text().split()))
+        raw = list(map(float, (data / case.args.split()[-1].lstrip("@")).read_text().split()))
         n = int(raw[0])
         require(len(vector) == n, "incomplete solution")
         for i in range(n):
@@ -86,7 +98,7 @@ def validate(suite, name, report, cwd, data):
     else:
         require(re.search(RODINIA_MARKERS[name], report, re.M), "missing completion marker")
         outputs = {
-            "b+tree": ["output.txt"], "dwt2d": ["192.bmp.dwt." + c for c in "rgb"],
+            "b+tree": ["output.txt"],
             "heartwall": ["result.txt"], "hotspot": ["output.out"], "lavaMD": ["result.txt"],
             "myocyte": ["output.txt"], "srad_v1": ["image_out.pgm"], "streamcluster": ["output.txt"],
         }

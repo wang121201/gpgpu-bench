@@ -1,0 +1,71 @@
+--- a/CudaCuts.cu
++++ b/CudaCuts.cu
+@@ -24,6 +24,7 @@
+ #define _CUDACUTS_CU_
+ 
+ #include "CudaCuts.h"
++#include <helper_timer.h>
+ 
+ /********************************************************************
+  * cudaCutsInit(width, height, numOfLabels) function sets the      **
+@@ -54,13 +55,7 @@
+ 
+ 	CUDA_SAFE_CALL( cudaGetDeviceProperties(&device_properties, cuda_device) );
+ 	printf("%d %d\n",device_properties.major, device_properties.minor);
+-	if( (2 == device_properties.major) && (device_properties.minor < 0))
+-		deviceCheck = 2 ; 
+-	else 
+-	if( (2 == device_properties.major) && (device_properties.minor >= 0))
+-		deviceCheck = 1 ; 
+-	else 
+-		deviceCheck = 0 ; 
++	deviceCheck = device_properties.major >= 2 ? 1 : 0; 
+ 
+ 		
+ 
+@@ -442,9 +437,9 @@
+ 
+ 	int h_terminate_condition = 0 ; 
+ 	CUDA_SAFE_CALL(cudaThreadSynchronize());
+-	unsigned int timer = 0;
+-	CUT_SAFE_CALL(cutCreateTimer(&timer));
+-	CUT_SAFE_CALL(cutStartTimer(timer));
++	StopWatchInterface *timer = NULL;
++	sdkCreateTimer(&timer);
++	sdkStartTimer(&timer);
+ 	
+ 
+ 	
+@@ -519,9 +514,9 @@
+ 	while(h_terminate_condition != 2  );
+ 	
+ 	CUDA_SAFE_CALL(cudaThreadSynchronize());
+-	CUT_SAFE_CALL(cutStopTimer(timer));
+-	printf("TT Cuts :: %f\n",cutGetTimerValue(timer));
+-	CUT_SAFE_CALL(cutDeleteTimer(timer));
++	sdkStopTimer(&timer);
++	printf("TT Cuts :: %f\n",sdkGetTimerValue(&timer));
++	sdkDeleteTimer(&timer);
+ 
+ }
+ 
+--- a/Example.cu
++++ b/Example.cu
+@@ -140,15 +140,14 @@
+ 			printf("Error: Please check the device present on the system\n");
+ 		}
+ 		
+-	int energy = cudaCutsGetEnergy(); 
++	printf("Cut energy: %d\n", cudaCutsGetEnergy()); 
+ 
+ 
+ 	initFinalImage();
+ 	
+ 	cudaCutsFreeMem();
+ 	
+-	exit(1);
+-	CUT_EXIT(argc,argv);
++	return 0;
+ }
+ 
+ 
