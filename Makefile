@@ -1,7 +1,24 @@
 PYTHON ?= python3
 CASES ?=
 .PHONY: check check-extra build list
-check check-extra build list:
+export MAKE
+# Recursive recipes inherit jobserver slots. Keep Make's normal dry-run, query and touch behavior.
+make_modes = $(firstword -$(MAKEFLAGS))
+recursive_recipe = $(if $(or $(findstring n,$(make_modes)),$(findstring q,$(make_modes)),$(findstring t,$(make_modes))),,+)
+check check-extra build:
+	$(recursive_recipe)$(PYTHON) bench.py $@ $(CASES)
+
+ifdef BENCH_RUN
+compile/graph/MIS compile/graph/GCL: | graph-deps
+
+compile/%: FORCE
+	@$(PYTHON) bench.py _compile "$*"
+
+.PHONY: FORCE
+FORCE:
+endif
+
+list:
 	$(PYTHON) bench.py $@ $(CASES)
 
 .PHONY: verify-inputs

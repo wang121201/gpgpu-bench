@@ -1,0 +1,217 @@
+--- a/matchgpu.cu
++++ b/matchgpu.cu
+@@ -1,2 +1,3 @@
++#include "bench_texture.cuh"
+ /*
+ Copyright 2011, Bas Fagginger Auer.
+@@ -150,7 +151,7 @@
+ __device__ int dkeepMatching;
+ 
+-texture<int2, cudaTextureType1D, cudaReadModeElementType> neighbourRangesTexture;
+-texture<int, cudaTextureType1D, cudaReadModeElementType> neighboursTexture;
+-texture<float, cudaTextureType1D, cudaReadModeElementType> weightsTexture;
++static __device__ cudaTextureObject_t neighbourRangesTexture;
++static __device__ cudaTextureObject_t neighboursTexture;
++static __device__ cudaTextureObject_t weightsTexture;
+ 
+ //==== General matching kernels ====
+@@ -291,5 +292,5 @@
+ 	if (i >= nrVertices) return;
+ 	
+-	const int2 indices = tex1Dfetch(neighbourRangesTexture, i);
++	const int2 indices = tex1Dfetch<int2>(neighbourRangesTexture, i);
+ 
+ 	//Look at all blue vertices and let them make requests.
+@@ -300,5 +301,5 @@
+ 		for (int j = indices.x; j < indices.y; ++j)
+ 		{
+-			const int ni = tex1Dfetch(neighboursTexture, j);
++			const int ni = tex1Dfetch<int>(neighboursTexture, j);
+ 			const int nm = match[ni];
+ 
+@@ -333,5 +334,5 @@
+ 	if (i >= nrVertices) return;
+ 	
+-	const int2 indices = tex1Dfetch(neighbourRangesTexture, i);
++	const int2 indices = tex1Dfetch<int2>(neighbourRangesTexture, i);
+ 
+ 	//Look at all red vertices.
+@@ -341,5 +342,5 @@
+ 		for (int j = indices.x; j < indices.y; ++j)
+ 		{
+-			const int ni = tex1Dfetch(neighboursTexture, j);
++			const int ni = tex1Dfetch<int>(neighboursTexture, j);
+ 
+ 			//Only respond to blue neighbours.
+@@ -365,5 +366,5 @@
+ 	if (i >= nrVertices) return;
+ 	
+-	const int2 indices = tex1Dfetch(neighbourRangesTexture, i);
++	const int2 indices = tex1Dfetch<int2>(neighbourRangesTexture, i);
+ 
+ 	//Look at all blue vertices and let them make requests.
+@@ -377,5 +378,5 @@
+ 		{
+ 			//Only propose to red neighbours.
+-			const int ni = tex1Dfetch(neighboursTexture, j);
++			const int ni = tex1Dfetch<int>(neighboursTexture, j);
+ 			const int nm = match[ni];
+ 
+@@ -387,5 +388,5 @@
+ 				{
+ 					//Propose to the heaviest neighbour.
+-					const float nw = tex1Dfetch(weightsTexture, j);
++					const float nw = tex1Dfetch<float>(weightsTexture, j);
+ 
+ 					if (nw > maxWeight)
+@@ -415,5 +416,5 @@
+ 	if (i >= nrVertices) return;
+ 	
+-	const int2 indices = tex1Dfetch(neighbourRangesTexture, i);
++	const int2 indices = tex1Dfetch<int2>(neighbourRangesTexture, i);
+ 
+ 	//Look at all red vertices.
+@@ -426,5 +427,5 @@
+ 		for (int j = indices.x; j < indices.y; ++j)
+ 		{
+-			const int ni = tex1Dfetch(neighboursTexture, j);
++			const int ni = tex1Dfetch<int>(neighboursTexture, j);
+ 
+ 			//Only respond to blue neighbours.
+@@ -433,5 +434,5 @@
+ 				if (requests[ni] == i)
+ 				{
+-					const float nw = tex1Dfetch(weightsTexture, j);
++					const float nw = tex1Dfetch<float>(weightsTexture, j);
+ 
+ 					if (nw > maxWeight)
+@@ -461,15 +462,9 @@
+ 	cudaChannelFormatDesc neighbourRangesTextureDesc = cudaCreateChannelDesc<int2>();
+ 
+-	neighbourRangesTexture.addressMode[0] = cudaAddressModeWrap;
+-	neighbourRangesTexture.filterMode = cudaFilterModePoint;
+-	neighbourRangesTexture.normalized = false;
+-	cudaBindTexture(0, neighbourRangesTexture, (void *)dneighbourRanges, neighbourRangesTextureDesc, sizeof(int2)*graph.neighbourRanges.size());
++	bench_texture::linear(neighbourRangesTexture, (void *)dneighbourRanges, neighbourRangesTextureDesc, sizeof(int2)*graph.neighbourRanges.size());
+ 	
+ 	cudaChannelFormatDesc neighboursTextureDesc = cudaCreateChannelDesc<int>();
+ 
+-	neighboursTexture.addressMode[0] = cudaAddressModeWrap;
+-	neighboursTexture.filterMode = cudaFilterModePoint;
+-	neighboursTexture.normalized = false;
+-	cudaBindTexture(0, neighboursTexture, (void *)dneighbours, neighboursTextureDesc, sizeof(int)*graph.neighbours.size());
++	bench_texture::linear(neighboursTexture, (void *)dneighbours, neighboursTextureDesc, sizeof(int)*graph.neighbours.size());
+ 
+ 	//Allocate necessary buffers on the device.
+@@ -547,6 +542,6 @@
+ 	cudaFree(drequests);
+ 	cudaFree(dmatch);
+-	cudaUnbindTexture(neighboursTexture);
+-	cudaUnbindTexture(neighbourRangesTexture);
++	bench_texture::release(neighboursTexture);
++	bench_texture::release(neighbourRangesTexture);
+ }
+ 
+@@ -561,15 +556,9 @@
+ 	cudaChannelFormatDesc neighbourRangesTextureDesc = cudaCreateChannelDesc<int2>();
+ 
+-	neighbourRangesTexture.addressMode[0] = cudaAddressModeWrap;
+-	neighbourRangesTexture.filterMode = cudaFilterModePoint;
+-	neighbourRangesTexture.normalized = false;
+-	cudaBindTexture(0, neighbourRangesTexture, (void *)dneighbourRanges, neighbourRangesTextureDesc, sizeof(int2)*graph.neighbourRanges.size());
++	bench_texture::linear(neighbourRangesTexture, (void *)dneighbourRanges, neighbourRangesTextureDesc, sizeof(int2)*graph.neighbourRanges.size());
+ 	
+ 	cudaChannelFormatDesc neighboursTextureDesc = cudaCreateChannelDesc<int>();
+ 
+-	neighboursTexture.addressMode[0] = cudaAddressModeWrap;
+-	neighboursTexture.filterMode = cudaFilterModePoint;
+-	neighboursTexture.normalized = false;
+-	cudaBindTexture(0, neighboursTexture, (void *)dneighbours, neighboursTextureDesc, sizeof(int)*graph.neighbours.size());
++	bench_texture::linear(neighboursTexture, (void *)dneighbours, neighboursTextureDesc, sizeof(int)*graph.neighbours.size());
+ 
+ 	//Allocate necessary buffers on the device.
+@@ -638,6 +627,6 @@
+ 	cudaFree(drequests);
+ 	cudaFree(dmatch);
+-	cudaUnbindTexture(neighboursTexture);
+-	cudaUnbindTexture(neighbourRangesTexture);
++	bench_texture::release(neighboursTexture);
++	bench_texture::release(neighbourRangesTexture);
+ }
+ 
+@@ -652,22 +641,13 @@
+ 	cudaChannelFormatDesc neighbourRangesTextureDesc = cudaCreateChannelDesc<int2>();
+ 
+-	neighbourRangesTexture.addressMode[0] = cudaAddressModeWrap;
+-	neighbourRangesTexture.filterMode = cudaFilterModePoint;
+-	neighbourRangesTexture.normalized = false;
+-	cudaBindTexture(0, neighbourRangesTexture, (void *)dneighbourRanges, neighbourRangesTextureDesc, sizeof(int2)*graph.neighbourRanges.size());
++	bench_texture::linear(neighbourRangesTexture, (void *)dneighbourRanges, neighbourRangesTextureDesc, sizeof(int2)*graph.neighbourRanges.size());
+ 	
+ 	cudaChannelFormatDesc neighboursTextureDesc = cudaCreateChannelDesc<int>();
+ 
+-	neighboursTexture.addressMode[0] = cudaAddressModeWrap;
+-	neighboursTexture.filterMode = cudaFilterModePoint;
+-	neighboursTexture.normalized = false;
+-	cudaBindTexture(0, neighboursTexture, (void *)dneighbours, neighboursTextureDesc, sizeof(int)*graph.neighbours.size());
++	bench_texture::linear(neighboursTexture, (void *)dneighbours, neighboursTextureDesc, sizeof(int)*graph.neighbours.size());
+ 
+ 	cudaChannelFormatDesc weightsTextureDesc = cudaCreateChannelDesc<float>();
+ 
+-	weightsTexture.addressMode[0] = cudaAddressModeWrap;
+-	weightsTexture.filterMode = cudaFilterModePoint;
+-	weightsTexture.normalized = false;
+-	cudaBindTexture(0, weightsTexture, (void *)dweights, weightsTextureDesc, sizeof(float)*graph.neighbourWeights.size());
++	bench_texture::linear(weightsTexture, (void *)dweights, weightsTextureDesc, sizeof(float)*graph.neighbourWeights.size());
+ 
+ 	//Allocate necessary buffers on the device.
+@@ -746,7 +726,7 @@
+ 	cudaFree(dmatch);
+ 
+-	cudaUnbindTexture(weightsTexture);
+-	cudaUnbindTexture(neighboursTexture);
+-	cudaUnbindTexture(neighbourRangesTexture);
++	bench_texture::release(weightsTexture);
++	bench_texture::release(neighboursTexture);
++	bench_texture::release(neighbourRangesTexture);
+ }
+ 
+@@ -761,22 +741,13 @@
+ 	cudaChannelFormatDesc neighbourRangesTextureDesc = cudaCreateChannelDesc<int2>();
+ 
+-	neighbourRangesTexture.addressMode[0] = cudaAddressModeWrap;
+-	neighbourRangesTexture.filterMode = cudaFilterModePoint;
+-	neighbourRangesTexture.normalized = false;
+-	cudaBindTexture(0, neighbourRangesTexture, (void *)dneighbourRanges, neighbourRangesTextureDesc, sizeof(int2)*graph.neighbourRanges.size());
++	bench_texture::linear(neighbourRangesTexture, (void *)dneighbourRanges, neighbourRangesTextureDesc, sizeof(int2)*graph.neighbourRanges.size());
+ 	
+ 	cudaChannelFormatDesc neighboursTextureDesc = cudaCreateChannelDesc<int>();
+ 
+-	neighboursTexture.addressMode[0] = cudaAddressModeWrap;
+-	neighboursTexture.filterMode = cudaFilterModePoint;
+-	neighboursTexture.normalized = false;
+-	cudaBindTexture(0, neighboursTexture, (void *)dneighbours, neighboursTextureDesc, sizeof(int)*graph.neighbours.size());
++	bench_texture::linear(neighboursTexture, (void *)dneighbours, neighboursTextureDesc, sizeof(int)*graph.neighbours.size());
+ 
+ 	cudaChannelFormatDesc weightsTextureDesc = cudaCreateChannelDesc<float>();
+ 
+-	weightsTexture.addressMode[0] = cudaAddressModeWrap;
+-	weightsTexture.filterMode = cudaFilterModePoint;
+-	weightsTexture.normalized = false;
+-	cudaBindTexture(0, weightsTexture, (void *)dweights, weightsTextureDesc, sizeof(float)*graph.neighbourWeights.size());
++	bench_texture::linear(weightsTexture, (void *)dweights, weightsTextureDesc, sizeof(float)*graph.neighbourWeights.size());
+ 
+ 	//Allocate necessary buffers on the device.
+@@ -846,7 +817,7 @@
+ 	cudaFree(dmatch);
+ 
+-	cudaUnbindTexture(weightsTexture);
+-	cudaUnbindTexture(neighboursTexture);
+-	cudaUnbindTexture(neighbourRangesTexture);
+-}
+-
++	bench_texture::release(weightsTexture);
++	bench_texture::release(neighboursTexture);
++	bench_texture::release(neighbourRangesTexture);
++}
++

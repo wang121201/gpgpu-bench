@@ -3,6 +3,7 @@ import argparse
 import ctypes
 import classic
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -26,6 +27,8 @@ def command(argv, cwd, log, timeout=300):
 
 def source_dir(suite, name, case, work, log):
     source = ROOT / case.directory
+    if not source.is_dir():
+        raise ValueError(f"missing {source}; set BENCH_ROOT to the directory containing the external suites")
     patch_name = "CCL" if suite == "graph" and name.startswith("CCL-") else name
     patch = HERE / "patches" / f"{suite}-{patch_name}.patch"
     if not patch.is_file():
@@ -40,7 +43,11 @@ def source_dir(suite, name, case, work, log):
                 dest = stage / file.relative_to(source)
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 dest.write_bytes(file.read_bytes().replace(b"\r\n", b"\n"))
-    command(["patch", "--batch", "--forward", "--fuzz=0", "-p1", "-i", patch], stage, log)
+    patches = [patch]
+    if b'#include "bench_texture.cuh"' in patch.read_bytes():
+        patches.append(HERE / "patches/cuda-texture-object.patch")
+    for change in patches:
+        command(["patch", "--batch", "--forward", "--fuzz=0", "-p1", "-i", change], stage, log)
     return stage
 
 def meschach(work, log):
@@ -69,7 +76,12 @@ def build(suite, name, case, work, log):
         libdir = str(deps / "tbb-lib")
         libs = ["-L" + libdir, "-Xlinker", "-rpath", "-Xlinker", libdir, *libs]
     if name == "MIS":
-        flags.append("-I" + str(deps / "cusp"))
+        header = (CUDA / "include/cuda.h").read_text()
+        version = re.search(r"^#define CUDA_VERSION\s+(\d+)", header, re.M)
+        if not version:
+            raise ValueError(f"cannot read CUDA_VERSION from {CUDA}/include/cuda.h")
+        cusp = "cusp-0.6.1" if int(version[1]) >= 12000 else "cusp"
+        flags.append("-I" + str(deps / cusp))
     if suite == "polybench":
         flags += ["-I" + str(ROOT / "PolyBench-ACC/CUDA/utilities")]
     if name == "leukocyte":
@@ -123,6 +135,21 @@ def launcher(suite, name, case, work, binary):
     return script, cwd
 
 def compare_host(suite, name, case, work, cwd, gpu):
+    if suite == "rodinia" and name == "kmeans":
+        # Distinct cluster means catch a failed device constant-memory update.
+        points = work / "two-clusters.txt"
+        with points.open("w") as stream:
+            for i in range(256):
+                value = 10 * (i % 2) + 2 * ((i // 2) % 2)
+                print(i, value, value, file=stream)
+        output = work / "two-clusters.log"
+        with output.open("w") as log:
+            command([work / name, "-o", "-m", "2", "-n", "2", "-i", points], cwd, log)
+        rows = re.findall(r"^[01]: ([^\n]+)$", output.read_text(), re.M)
+        centres = sorted(tuple(map(float, row.split())) for row in rows)
+        if centres != [(1.0, 1.0), (11.0, 11.0)]:
+            raise ValueError(f"incorrect two-cluster centroids: {centres}")
+        return
     cc_cases = {"AlexNet", "ResNet", "CifarNet"}
     if not (name.startswith("CCL-") or (suite == "tango" and name in cc_cases)):
         return
@@ -157,7 +184,27 @@ def check_gpu(parser):
     except OSError as exc:
         parser.error(str(exc))
 
+def compile_one(key):
+    suite, name = key.split("/")
+    case = SUITES[suite][name]
+    if os.environ["BENCH_ACTION"] == "check-extra":
+        case = extra_case(suite, name, case)
+    work = Path(os.environ["BENCH_RUN"]) / suite / name
+    work.mkdir(parents=True)
+    log_path = work / "build.log"
+    try:
+        with log_path.open("w") as log:
+            binary = build(suite, name, case, work, log)
+        launcher(suite, name, case, work, binary)
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        print(f"FAIL {key}  {exc} (see {log_path})", flush=True)
+        return 1
+    return 0
+
+
 def main():
+    if len(sys.argv) == 3 and sys.argv[1] == "_compile":
+        return compile_one(sys.argv[2])
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["build", "check", "check-extra", "list"])
     parser.add_argument("cases", nargs="*", help="suite or suite/case")
@@ -191,14 +238,21 @@ def main():
     base.mkdir(exist_ok=True)
     run = Path(tempfile.mkdtemp(prefix=opts.action + "-", dir=base))
     print(f"Artifacts: {run}", flush=True)
+    keys = [f"compile/{suite}/{name}" for suite, name, _ in selected]
+    env = dict(os.environ, BENCH_ACTION=opts.action, BENCH_RUN=str(run))
+    # Pass GNU Make's inherited jobserver descriptors to the compilation submake.
+    compiled = subprocess.run([os.environ.get("MAKE", "make"), "--no-print-directory",
+                               "-k", "PYTHON=" + sys.executable, *keys], cwd=HERE, env=env,
+                              close_fds=False)
     failures = 0
     for suite, name, case in selected:
         work = run / suite / name
-        work.mkdir(parents=True)
+        script = work / "run.sh"
+        if not script.is_file():
+            failures += 1
+            continue
+        cwd = work / "run" / case.directory
         try:
-            with (work / "build.log").open("w") as log:
-                binary = build(suite, name, case, work, log)
-            script, cwd = launcher(suite, name, case, work, binary)
             if opts.action in ("check", "check-extra"):
                 output = work / "run.log"
                 with output.open("w") as runlog:
@@ -211,7 +265,7 @@ def main():
             print(f"FAIL {suite}/{name}  {exc}", flush=True)
             failures += 1
     print(f"{len(selected) - failures}/{len(selected)} passed", flush=True)
-    return int(bool(failures))
+    return int(bool(failures or compiled.returncode))
 
 if __name__ == "__main__":
     sys.exit(main())

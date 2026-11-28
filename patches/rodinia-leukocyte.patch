@@ -1,0 +1,70 @@
+--- a/find_ellipse_kernel.cu
++++ b/find_ellipse_kernel.cu
+@@ -1,2 +1,3 @@
++#include "bench_texture.cuh"
+ #include "find_ellipse_kernel.h"
+ // #include <cutil.h>
+@@ -26,6 +27,6 @@
+ 
+ // Texture references to the gradient matrices used by the GICOV kernel
+-texture<float, 1, cudaReadModeElementType> t_grad_x;
+-texture<float, 1, cudaReadModeElementType> t_grad_y;
++static __device__ cudaTextureObject_t t_grad_x;
++static __device__ cudaTextureObject_t t_grad_y;
+ 
+ // Kernel to find the maximal GICOV value at each pixel of a
+@@ -55,6 +56,6 @@
+ 			// Compute the combined gradient value at the current sample point
+ 			int addr = x * grad_m + y;
+-			float p = tex1Dfetch(t_grad_x,addr) * c_cos_angle[n] + 
+-					  tex1Dfetch(t_grad_y,addr) * c_sin_angle[n];
++			float p = tex1Dfetch<float>(t_grad_x,addr) * c_cos_angle[n] + 
++					  tex1Dfetch<float>(t_grad_y,addr) * c_sin_angle[n];
+ 			
+ 			// Update the running total
+@@ -98,6 +99,6 @@
+     
+ 	// Bind the device arrays to texture references
+-    cudaBindTexture(0, t_grad_x, device_grad_x, grad_mem_size);
+-    cudaBindTexture(0, t_grad_y, device_grad_y, grad_mem_size);
++    bench_texture::linear(t_grad_x, device_grad_x, cudaCreateChannelDesc<float>(), grad_mem_size);
++    bench_texture::linear(t_grad_y, device_grad_y, cudaCreateChannelDesc<float>(), grad_mem_size);
+ 
+ 	// Allocate & initialize device memory for result
+@@ -126,6 +127,6 @@
+ 
+ 	// Cleanup memory
+-	cudaUnbindTexture(t_grad_x);
+-	cudaUnbindTexture(t_grad_y);
++	bench_texture::release(t_grad_x);
++	bench_texture::release(t_grad_y);
+ 	cudaFree(device_grad_x);
+ 	cudaFree(device_grad_y);
+@@ -139,5 +140,5 @@
+ 
+ // Texture reference to the GICOV matrix used by the dilation kernel
+-texture<float, 1, cudaReadModeElementType> t_img;
++static __device__ cudaTextureObject_t t_img;
+ 
+ // Kernel to compute the dilation of the GICOV matrix produced by the GICOV kernel
+@@ -174,5 +175,5 @@
+ 						// Determine if this is maximal value seen so far
+ 						int addr = (x * img_m) + y;
+-						float temp = tex1Dfetch(t_img, addr);
++						float temp = tex1Dfetch<float>(t_img, addr);
+ 						if (temp > max) max = temp;
+ 				}
+@@ -194,5 +195,5 @@
+ 	
+ 	// Bind the input matrix of GICOV values to a texture reference
+-	cudaBindTexture(0, t_img, device_gicov, max_gicov_mem_size);
++	bench_texture::linear(t_img, device_gicov, cudaCreateChannelDesc<float>(), max_gicov_mem_size);
+     
+ 	// Setup execution parameters
+@@ -217,5 +218,5 @@
+ 
+ 	// Cleanup memory
+-	cudaUnbindTexture(t_img);
++	bench_texture::release(t_img);
+ 	cudaFree(device_gicov);
+ 	cudaFree(device_img_dilated);

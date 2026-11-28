@@ -64,3 +64,227 @@
    writeAddress(nd->suffix, suffix);
    assert(arrayToAddress(nd->suffix).data == suffix.data);
  
+--- a/mummergpu.cu
++++ b/mummergpu.cu
+@@ -78,10 +78,10 @@
+ unsigned int num_bind_tex_calls = 0;
+ #define BIND_TEX(offset, tex, arr, desc, len) do {							 \
+-	CUDA_SAFE_CALL(cudaBindTexture(offset, tex, arr, desc, len));			 \
++	bench_texture::linear(tex, arr, desc, len);			 \
+ 	++num_bind_tex_calls;													 \
+ } while(0)
+ 
+ #define BIND_TEX_ARRAY(tex, arr, desc) do {							 		 \
+-	CUDA_SAFE_CALL(cudaBindTextureToArray(tex, arr, desc));					 \
++	bench_texture::array(tex, arr);					 \
+ 	++num_bind_tex_calls;													 \
+ } while(0)
+@@ -501,8 +501,4 @@
+                                           cudaMemcpyHostToDevice));
+                                           
+-        reftex.addressMode[0] = cudaAddressModeClamp;
+-        reftex.addressMode[1] = cudaAddressModeClamp;
+-        reftex.filterMode = cudaFilterModePoint;
+-        reftex.normalized = false;
+         
+ 		BIND_TEX_ARRAY(reftex, (cudaArray*)ref->d_ref_array, refTextureDesc);
+@@ -517,9 +513,6 @@
+ 									cudaMemcpyHostToDevice) );
+ 									
+-		reftex.addressMode[0] = cudaAddressModeClamp;
+-		reftex.filterMode = cudaFilterModePoint;
+-		reftex.normalized = false;    // access with normalized texture coordinates
+ 		cudaChannelFormatDesc refDesc =
+-           cudaCreateChannelDesc(8,0,0,0, cudaChannelFormatKindUnsigned);
++           cudaCreateChannelDesc<char>();
+ 		BIND_TEX(0, reftex, (void*)(ref->d_ref_array), refDesc, ref->len);
+ 
+@@ -568,5 +561,5 @@
+ {
+ #if REFTEX
+-   CUDA_SAFE_CALL(cudaUnbindTexture( reftex ) );
++   bench_texture::release(reftex);
+ #endif
+ 
+@@ -587,5 +580,5 @@
+    // Unload nodetex
+ 	#if NODETEX
+-	   CUDA_SAFE_CALL(cudaUnbindTexture( nodetex ) );
++	   bench_texture::release(nodetex);
+ 	   CUDA_SAFE_CALL(cudaFreeArray((cudaArray*)(ref->d_node_tex_array)));
+ 	#else
+@@ -598,5 +591,5 @@
+     {
+ 	#if CHILDTEX
+-	   CUDA_SAFE_CALL(cudaUnbindTexture( childrentex ) );
++	   bench_texture::release(childrentex);
+ 	   CUDA_SAFE_CALL(cudaFreeArray((cudaArray*)(ref->d_children_tex_array)));
+ 	#else
+@@ -609,5 +602,5 @@
+ 
+ 	#if NODETEX
+-	   CUDA_SAFE_CALL(cudaUnbindTexture( nodetex ) );
++	   bench_texture::release(nodetex);
+ 	#endif
+ 		CUDA_SAFE_CALL(cudaFree(ref->d_node_tex_array));
+@@ -619,5 +612,5 @@
+        {
+ 	#if CHILDTEX
+-	   CUDA_SAFE_CALL(cudaUnbindTexture( childrentex ) );
++	   bench_texture::release(childrentex);
+ 	#endif
+ 
+@@ -677,8 +670,4 @@
+                                            cudaMemcpyHostToDevice));
+ 
+-        nodetex.addressMode[0] = cudaAddressModeClamp;
+-        nodetex.addressMode[1] = cudaAddressModeClamp;
+-        nodetex.filterMode = cudaFilterModePoint;
+-        nodetex.normalized = false;    // access with normalized texture coordinates
+         
+         BIND_TEX_ARRAY(nodetex, (cudaArray*)ref->d_node_tex_array, 
+@@ -718,8 +707,4 @@
+                                           cudaMemcpyHostToDevice));
+                                           
+-        childrentex.addressMode[0] = cudaAddressModeClamp;
+-        childrentex.addressMode[1] = cudaAddressModeClamp;
+-        childrentex.filterMode = cudaFilterModePoint;
+-        childrentex.normalized = false;    // access with normalized texture coordinates
+         
+         BIND_TEX_ARRAY(childrentex, (cudaArray*)(ref->d_children_tex_array),
+@@ -776,7 +761,4 @@
+         cudaChannelFormatDesc nodeTextureDesc =
+             cudaCreateChannelDesc(32, 32, 32, 32, cudaChannelFormatKindUnsigned);
+-        nodetex.addressMode[0] = cudaAddressModeClamp;
+-        nodetex.filterMode = cudaFilterModePoint;
+-        nodetex.normalized = false;    // access with normalized texture coordinates
+         
+         BIND_TEX(0, nodetex, (void*)(ref->d_node_tex_array), nodeTextureDesc, 
+@@ -796,7 +778,4 @@
+ 	        cudaChannelFormatDesc childTextureDesc =
+ 	            cudaCreateChannelDesc(32, 32, 32, 32, cudaChannelFormatKindUnsigned);
+-	        childrentex.addressMode[0] = cudaAddressModeClamp;
+-	        childrentex.filterMode = cudaFilterModePoint;
+-	        childrentex.normalized = false;    // access with normalized texture coordinates
+ 
+ 	        BIND_TEX(0, childrentex, (void*)(ref->d_children_tex_array), 
+@@ -927,9 +906,6 @@
+ 
+ #if QRYTEX
+-		qrytex.addressMode[0] = cudaAddressModeClamp;
+-		qrytex.filterMode = cudaFilterModePoint;
+-		qrytex.normalized = false;    // access with normalized texture coordinates
+ 		cudaChannelFormatDesc qryDesc =
+-           cudaCreateChannelDesc(8,0,0,0, cudaChannelFormatKindUnsigned);
++           cudaCreateChannelDesc<char>();
+ 		BIND_TEX(0, qrytex, (void*)(queries->d_tex_array), qryDesc, 
+ 					queries->texlen);
+@@ -976,4 +952,7 @@
+    QuerySet* queries = ctx->queries;
+ 
++#if QRYTEX
++   bench_texture::release(qrytex);
++#endif
+    CUDA_SAFE_CALL(cudaFree(queries->d_tex_array));
+    queries->d_tex_array = NULL;
+--- a/mummergpu_kernel.cu
++++ b/mummergpu_kernel.cu
+@@ -1,2 +1,3 @@
++#include "bench_texture.cuh"
+ #ifndef _MUMMERGPU_KERNEL_H_
+ #define _MUMMERGPU_KERNEL_H_
+@@ -30,5 +31,5 @@
+ #define GETQCHAR(qrypos) ((queries[((qrypos) >> 2) << 4]) & ((0xFF) << (((qrypos) & 0x00000003)) << 3)) >> ((((qrypos) & 0x00000003 )) << 3)
+ #elif QRYTEX
+-#define GETQCHAR(qrypos) tex1Dfetch(qrytex, qryAddr + qrypos)
++#define GETQCHAR(qrypos) tex1Dfetch<char>(qrytex, qryAddr + qrypos)
+ #else
+ #define GETQCHAR(qrypos) queries[qrypos]
+@@ -129,19 +130,19 @@
+ 
+ #if REORDER_TREE
+-texture<uint4, 2, cudaReadModeElementType> nodetex;
+-texture<uint4, 2, cudaReadModeElementType> childrentex;
+-#else
+-texture<uint4, 1, cudaReadModeElementType> nodetex;
+-texture<uint4, 1, cudaReadModeElementType> childrentex;
++static __device__ cudaTextureObject_t nodetex;
++static __device__ cudaTextureObject_t childrentex;
++#else
++static __device__ cudaTextureObject_t nodetex;
++static __device__ cudaTextureObject_t childrentex;
+ #endif
+ 
+ 
+ #if REORDER_REF
+-texture<char, 2, cudaReadModeElementType> reftex;
+-#else
+-texture<char, 1, cudaReadModeElementType> reftex;
+-#endif
+-
+-texture<char, 1, cudaReadModeElementType> qrytex;
++static __device__ cudaTextureObject_t reftex;
++#else
++static __device__ cudaTextureObject_t reftex;
++#endif
++
++static __device__ cudaTextureObject_t qrytex;
+ 
+  struct __align__(8) _MatchCoord
+@@ -317,5 +318,5 @@
+    
+ 	#if REFTEX
+-		return tex2D(reftex, x, y);
++		return tex2D<char>(reftex, x, y);
+ 	#else
+ 		return *(ref + 65536 * y + x);
+@@ -323,5 +324,5 @@
+ #else
+ 	#if REFTEX
+-		return tex1Dfetch(reftex, refpos);
++		return tex1Dfetch<char>(reftex, refpos);
+ 	#else
+ 		return ref[refpos];
+@@ -373,7 +374,7 @@
+ #if NODETEX
+ #if REORDER_TREE
+-  return tex2D(nodetex, cur & 0x0000FFFF, (cur & 0xFFFF0000) >> 16);
+-#else
+-  return tex1Dfetch(nodetex, cur);
++  return tex2D<uint4>(nodetex, cur & 0x0000FFFF, (cur & 0xFFFF0000) >> 16);
++#else
++  return tex1Dfetch<uint4>(nodetex, cur);
+ #endif
+ 
+@@ -416,7 +417,7 @@
+ #if CHILDTEX
+ #if REORDER_TREE
+-  return tex2D(childrentex, cur & 0x0000FFFF, (cur & 0xFFFF0000) >> 16);
+-#else
+-  return tex1Dfetch(childrentex, cur);
++  return tex2D<uint4>(childrentex, cur & 0x0000FFFF, (cur & 0xFFFF0000) >> 16);
++#else
++  return tex1Dfetch<uint4>(childrentex, cur);
+ #endif
+ #else
+@@ -926,5 +927,5 @@
+ 
+ 	     _PixelOfChildren children;
+-		 children.data = tex2D(childrentex,cur.x, cur.y);
++		 children.data = tex2D<uint4>(childrentex,cur.x, cur.y);
+ 		 prev = cur;
+ 
+@@ -956,5 +957,5 @@
+ 
+          {
+-		   node.data = tex2D(nodetex, cur.data & 0xFFFF, cur.data >> 16);
++		   node.data = tex2D<uint4>(nodetex, cur.data & 0xFFFF, cur.data >> 16);
+          }
+ 
+@@ -1028,5 +1029,5 @@
+       NEXT_SUBSTRING:
+ 
+-      node.data = tex2D(nodetex, prev.x, prev.y);
++      node.data = tex2D<uint4>(nodetex, prev.x, prev.y);
+       cur = node.suffix;
+ 

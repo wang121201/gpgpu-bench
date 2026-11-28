@@ -1,0 +1,117 @@
+--- a/bucketsort.cu
++++ b/bucketsort.cu
+@@ -69,4 +69,5 @@
+     checkCudaErrors(cudaFree(d_indice));
+ 	checkCudaErrors(cudaFree(d_offsets));
++	bench_texture::release(texPivot);
+ 	checkCudaErrors(cudaFree(l_pivotpoints));
+ 	checkCudaErrors(cudaFree(l_offsets)); 
+@@ -104,5 +105,5 @@
+ 	checkCudaErrors(cudaMemcpy(l_pivotpoints, pivotPoints, (DIVISIONS)*sizeof(int), cudaMemcpyHostToDevice)); 
+ 	checkCudaErrors(cudaMemset((void *) d_offsets, 0, DIVISIONS * sizeof(int))); 
+-	checkCudaErrors(cudaBindTexture(0, texPivot, l_pivotpoints, DIVISIONS * sizeof(int))); 
++	bench_texture::linear(texPivot, l_pivotpoints, cudaCreateChannelDesc<float>(), DIVISIONS * sizeof(float)); 
+ 	// Setup block and grid
+     dim3 threads(BUCKET_THREAD_N, 1);
+--- a/bucketsort_kernel.cu
++++ b/bucketsort_kernel.cu
+@@ -1,2 +1,3 @@
++#include "bench_texture.cuh"
+ #ifndef _BUCKETSORT_KERNEL_H_
+ #define _BUCKETSORT_KERNEL_H_
+@@ -14,5 +15,5 @@
+ #define BUCKET_BAND				128
+ 
+-texture<float, 1, cudaReadModeElementType> texPivot; 
++static __device__ cudaTextureObject_t texPivot; 
+ 
+ __device__ int addOffset(volatile unsigned int *s_offset, unsigned int data, unsigned int threadTag){
+@@ -46,9 +47,9 @@
+ 		int idx  = DIVISIONS/2 - 1; 
+ 		int jump = DIVISIONS/4; 
+-		float piv = tex1Dfetch(texPivot, idx); //s_pivotpoints[idx]; 
++		float piv = tex1Dfetch<float>(texPivot, idx); //s_pivotpoints[idx]; 
+ 
+ 		while(jump >= 1){
+ 			idx = (elem < piv) ? (idx - jump) : (idx + jump);
+-			piv = tex1Dfetch(texPivot, idx); //s_pivotpoints[idx]; 
++			piv = tex1Dfetch<float>(texPivot, idx); //s_pivotpoints[idx]; 
+ 			jump /= 2; 
+ 		}
+--- a/mergesort.cu
++++ b/mergesort.cu
+@@ -35,8 +35,4 @@
+ 	// Setup texture
+ 	cudaChannelFormatDesc channelDesc = cudaCreateChannelDesc(32, 32, 32, 32, cudaChannelFormatKindFloat);
+-	tex.addressMode[0] = cudaAddressModeWrap;
+-	tex.addressMode[1] = cudaAddressModeWrap;
+-	tex.filterMode = cudaFilterModePoint;
+-	tex.normalized = false;
+ 
+ 	////////////////////////////////////////////////////////////////////////////
+@@ -51,5 +47,5 @@
+ 	int blocks = ((listsize/4)%THREADS == 0) ? (listsize/4)/THREADS : (listsize/4)/THREADS + 1; 
+ 	dim3 grid(blocks, 1);
+-	cudaBindTexture(0,tex, d_origList, channelDesc, listsize*sizeof(float)); 
++	bench_texture::linear(tex, d_origList, channelDesc, listsize*sizeof(float)); 
+ 	mergeSortFirst<<< grid, threads >>>(d_resultList, listsize);
+ 
+@@ -83,5 +79,5 @@
+ 		d_origList = d_resultList; 
+ 		d_resultList = tempList; 
+-		cudaBindTexture(0,tex, d_origList, channelDesc, listsize*sizeof(float)); 
++		bench_texture::linear(tex, d_origList, channelDesc, listsize*sizeof(float)); 
+ 		mergeSortPass <<< grid, threads >>>(d_resultList, nrElems, threadsPerDiv); 
+ 		nrElems *= 2; 
+@@ -104,4 +100,5 @@
+ 
+ 	free(startaddr);
++	bench_texture::release(tex);
+ 	return d_origList; 
+ }
+--- a/mergesort_kernel.cu
++++ b/mergesort_kernel.cu
+@@ -1,2 +1,3 @@
++#include "bench_texture.cuh"
+ #ifndef _MATRIXMUL_KERNEL_H_
+ #define _MATRIXMUL_KERNEL_H_
+@@ -5,6 +6,5 @@
+ 
+ // declare texture reference for 1D float texture
+-texture<float4, 1, cudaReadModeElementType> tex;
+-texture<float, 1, cudaReadModeElementType> txt; 
++static __device__ cudaTextureObject_t tex;
+ 
+ __device__ float4 sortElem(float4 r) {
+@@ -60,5 +60,5 @@
+     //int tx = threadIdx.x;
+ 		if(bx*blockDim.x + threadIdx.x < listsize/4){
+-			float4 r = tex1Dfetch(tex, (int)(bx*blockDim.x + threadIdx.x));
++			float4 r = tex1Dfetch<float4>(tex, (int)(bx*blockDim.x + threadIdx.x));
+ 			result[bx * blockDim.x + threadIdx.x] = sortElem(r); 
+ 		}
+@@ -84,5 +84,5 @@
+ 		for(int i=0; i<(constStartAddr[division + 1] - Astart); i++)
+ 		{
+-			resStart[i] = tex1Dfetch(tex, Astart + i); 
++			resStart[i] = tex1Dfetch<float4>(tex, Astart + i); 
+ 		}
+ 		return; 
+@@ -93,6 +93,6 @@
+ 	int outidx = 0; 
+ 	float4 a, b;
+-	a = tex1Dfetch(tex, Astart + aidx);  
+-	b = tex1Dfetch(tex, Bstart + bidx); 
++	a = tex1Dfetch<float4>(tex, Astart + aidx);  
++	b = tex1Dfetch<float4>(tex, Bstart + bidx); 
+ 	
+ 	while(true)//aidx < nrElems/2)// || (bidx < nrElems/2  && (Bstart + bidx < constEndAddr[division])))
+@@ -102,6 +102,6 @@
+ 		 * after the merge
+ 		 */
+-		float4 nextA = tex1Dfetch(tex, Astart + aidx + 1); 
+-		float4 nextB = tex1Dfetch(tex, Bstart + bidx + 1); 
++		float4 nextA = tex1Dfetch<float4>(tex, Astart + aidx + 1); 
++		float4 nextB = tex1Dfetch<float4>(tex, Bstart + bidx + 1); 
+ 
+ 		float4 na = getLowest(a,b); 

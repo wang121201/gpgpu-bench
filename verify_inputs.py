@@ -68,8 +68,12 @@ def fingerprint(files):
 def main():
     ok = True
     for suite in SUITES:
-        paths = inputs(suite)
-        actual = fingerprint(paths)
+        try:
+            paths = inputs(suite)
+            actual = fingerprint(paths)
+        except OSError as exc:
+            print(f"{suite}: {exc}. Set BENCH_ROOT to the directory containing the external suites.", file=sys.stderr)
+            return 1
         match = actual == EXPECTED[suite]
         print(f"{suite}: {len(paths)} files, {actual} ({'OK' if match else 'CHANGED'})")
         ok = ok and match

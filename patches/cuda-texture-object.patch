@@ -1,0 +1,55 @@
+--- /dev/null
++++ b/bench_texture.cuh
+@@ -0,0 +1,52 @@
++#pragma once
++#include <cuda_runtime.h>
++#include <cstdio>
++#include <cstdlib>
++
++namespace bench_texture {
++inline void check(cudaError_t error) {
++    if (error != cudaSuccess) {
++        std::fprintf(stderr, "CUDA texture setup: %s\n", cudaGetErrorString(error));
++        std::exit(EXIT_FAILURE);
++    }
++}
++
++// The default-stream copy waits for previously launched users of this texture.
++inline void release(const cudaTextureObject_t &symbol) {
++    cudaTextureObject_t handle = 0;
++    check(cudaMemcpyFromSymbol(&handle, symbol, sizeof(handle)));
++    if (handle) {
++        check(cudaDestroyTextureObject(handle));
++        handle = 0;
++        check(cudaMemcpyToSymbol(symbol, &handle, sizeof(handle)));
++    }
++}
++
++inline void bind(const cudaTextureObject_t &symbol, const cudaResourceDesc &resource) {
++    release(symbol);
++    cudaTextureDesc sampling{};
++    sampling.addressMode[0] = sampling.addressMode[1] = cudaAddressModeClamp;
++    sampling.filterMode = cudaFilterModePoint;
++    sampling.readMode = cudaReadModeElementType;
++    cudaTextureObject_t handle = 0;
++    check(cudaCreateTextureObject(&handle, &resource, &sampling, nullptr));
++    check(cudaMemcpyToSymbol(symbol, &handle, sizeof(handle)));
++}
++
++inline void linear(const cudaTextureObject_t &symbol, void *data,
++                   cudaChannelFormatDesc format, size_t bytes) {
++    cudaResourceDesc resource{};
++    resource.resType = cudaResourceTypeLinear;
++    resource.res.linear.devPtr = data;
++    resource.res.linear.desc = format;
++    resource.res.linear.sizeInBytes = bytes;
++    bind(symbol, resource);
++}
++
++inline void array(const cudaTextureObject_t &symbol, cudaArray_t data) {
++    cudaResourceDesc resource{};
++    resource.resType = cudaResourceTypeArray;
++    resource.res.array.array = data;
++    bind(symbol, resource);
++}
++}  // namespace bench_texture

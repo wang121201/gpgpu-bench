@@ -1,6 +1,6 @@
 # Native CUDA benchmarks for RTX 4000 Ada
 
-Build and run the CUDA applications in Rodinia 3.1, PolyBench-ACC, Mars, GraphApplications and Tango GPU from external source trees. The XMU reference environment uses Linux x86-64, CUDA 11.8.89, GCC 11.4.0, NVIDIA driver 550.163.01 and compute capability 8.9. CUDA 11.8 supports the legacy texture references these workloads use.
+Build and run the CUDA applications in Rodinia 3.1, PolyBench-ACC, Mars, GraphApplications and Tango GPU from external source trees. XMU uses Linux x86-64, GCC 11.4.0, NVIDIA driver 550.163.01 and compute capability 8.9. The texture compatibility patches use CUDA texture objects on both CUDA 11.8 and 12.8.
 
 ## Build and run
 
@@ -14,18 +14,22 @@ Place the following directories under one parent and set `BENCH_ROOT` to its abs
 | `GraphBench` | GraphApplications at revision `8b91028`, with its supplied graphs and images. [GraphApplications](https://github.com/qiuminxu/GraphApplications/tree/8b910288c0966af856b23bb24127c3cd43fb7a61) |
 | `Tango` | Tango-DNNbench at revision `59db699`, including each model's `GPU/<model>/data` directory. [Tango-DNNbench](https://gitlab.com/Tango-DNNbench/Tango/-/tree/59db69914bf5391b8f39b8b8463482794afe3956) |
 
-Install GNU Make, GCC/G++, Python 3.8+, GNU patch, the CUDA toolkit and the Boost program-options and iostreams development libraries. The graph dependency target downloads checksum-pinned CUSP headers and builds oneTBB 2020.3 under `$BENCH_ROOT/.graph-deps` using Bash, curl, tar, sha256sum and flock. It reuses an existing installation. The Makefile defaults to `CUDA_HOME=/usr/local/cuda-11.8` and `CUDA_ARCH=sm_89`.
+Install GNU Make, GCC/G++, Python 3.8+, GNU patch, the CUDA toolkit and the Boost program-options and iostreams development libraries. Graph GCL and MIS prepare their user-local dependencies under `$BENCH_ROOT/.graph-deps` on demand. The setup script uses Bash, curl, tar, sha256sum and flock. It pins oneTBB 2020.3 and two CUSP revisions to match the Thrust headers in CUDA 11.8 and 12.8.
+
+Clone into any writable directory. In this example, `bench-runner` is the new checkout and `BENCH_ROOT` points at the existing external suite trees on XMU.
 
 ```sh
-# XMU
+git clone git@github.com:wang121201/gpgpu-bench.git bench-runner
+cd bench-runner
 export BENCH_ROOT="$HOME/nvidiagds/simulators/gpgpu-bench"
-cd "$BENCH_ROOT/codex-native"
+export CUDA_HOME=/usr/local/cuda-12.8
 export CUDA_VISIBLE_DEVICES=3
-make graph-deps
 make verify-inputs
-make check
-make check-extra
+make -j32 check
+make -j32 check-extra
 ```
+
+The default goal is `check`, so `make -j32` also builds and checks the default cases. GNU Make schedules up to 32 independent workload builds. Each workload compiles its translation units in order. Each target then runs its GPU checks one at a time on the selected GPU. For binaries and launchers only, use `make -j32 build`. Plain `make` builds serially. The defaults are `CUDA_HOME=/usr/local/cuda-11.8` and `CUDA_ARCH=sm_89`.
 
 `make list` lists the applications and executable variants. `make check` compiles each from source, runs it, and checks its result. `make check-extra` builds and runs the additional inputs and parameters in `catalog.py`. Both exit nonzero if any selected case fails. Use `CASES` to select suites or individual workloads.
 
@@ -35,7 +39,7 @@ make check-extra CASES='polybench/gemm graph/PR'
 make build CASES=mars
 ```
 
-Each invocation prints a fresh directory under `.build/`. Each case contains a binary, a `run.sh` launcher, and its build log. Checks also keep the runtime output and any CPU reference logs. The launcher accepts replacement arguments and otherwise uses the tested inputs. Keep its artifact directory in place. Only the staged compilation copies receive compatibility patches. External sources, input data, downloaded libraries, binaries, logs and traces stay outside Git. `make verify-inputs` fingerprints 887 external source and input files.
+Each build or check invocation prints a fresh directory under `.build/`. Each case contains a binary, a `run.sh` launcher, and its build log. Checks also keep the runtime output and any CPU reference logs. The launcher accepts replacement arguments and otherwise uses the tested inputs. Keep its artifact directory in place. Only the staged compilation copies receive compatibility patches. External sources, input data, downloaded libraries, binaries, logs and traces stay outside Git. `make verify-inputs` fingerprints 887 external source and input files.
 
 `make clean` removes all generated build and check directories (`.build/build-*` and `.build/check-*`), including their launchers, logs and replay traces. It also clears the checkout’s Python cache. External suite trees, the graph dependency cache and separately named audit directories are preserved.
 
@@ -49,11 +53,13 @@ Each invocation prints a fresh directory under `.build/`. Each case contains a b
 | GraphApplications | 10 | 9 | Covers all eight applications, including three connected-component implementations. APSP compares the full 4,096 × 4,096 matrix. CCL compares all labels to its host implementations. PageRank checks one update on 16 and 16,384 nodes. MIS checks independence and maximality. GCO checks for conflicting edges on a generated 1,024-vertex graph in two coloring modes. |
 | Tango GPU | 6 | 0 | Runs each model on its supplied input. AlexNet and ResNet compare predicted classes with their CPU implementations. CifarNet compares all nine printed scores. GRU, LSTM and SqueezeNet check the emitted inference result. |
 
-The default baseline covers 73 application/variant cases. The additional profiles cover 58 input or parameter choices. These runs establish execution on the reference GPU. Full dataset sweeps, model accuracy, and numerical equivalence for programs with completion-only checks remain unmeasured. The Graph APSP launcher derives a corrected header from the supplied edge list. GCO's two externally hosted example matrices are outside the tested inputs.
+All 73 default cases and 58 additional input or parameter choices passed on the XMU RTX 4000 Ada with both CUDA 11.8.89 and CUDA 12.8.61. K-means also checks two analytically known centroids. These runs establish execution on the reference GPU. Full dataset sweeps, model accuracy, and numerical equivalence for programs with completion-only checks remain unmeasured. The Graph APSP launcher derives a corrected header from the supplied edge list. GCO's two externally hosted example matrices are outside the tested inputs.
 
 ## Trace-driven simulation
 
-The first kernel of one workload from each suite was captured on Ada and replayed with the XMU Accel-Sim build and RTX 4000 Ada configuration.
+On CUDA 12.8.61, the patched Rodinia MUMmerGPU matched its exact-match input and replayed the first kernel in Accel-Sim with 2,070 simulated instructions.
+
+Using the CUDA 11.8 baseline, the first kernel of one workload from each suite was captured on Ada and replayed with the XMU Accel-Sim build and RTX 4000 Ada configuration.
 
 | Workload | Retired simulated instructions |
 | --- | ---: |

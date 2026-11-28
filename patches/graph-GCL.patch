@@ -1,7 +1,10 @@
 --- a/clustercuda.cu
 +++ b/clustercuda.cu
-@@ -44,7 +44,8 @@
- 
+@@ -1,2 +1,3 @@
++#include "bench_texture.cuh"
+ /*
+ Copyright 2011, Bas Fagginger Auer.
+@@ -45,5 +46,6 @@
  using namespace clu;
  using namespace std;
 -using namespace thrust;
@@ -9,4 +12,205 @@
 +using thrust::raw_pointer_cast;
  
  //We stop trying to increase the modularity if we drop below 10 percent of the modularity of the best encountered clustering.
- #define MATCH_ITERATIONS 64
+@@ -54,9 +56,9 @@
+ __device__ int d_keepMatching;
+ 
+-texture<int2, cudaTextureType1D, cudaReadModeElementType> neighbourRangesTexture;
+-texture<int2, cudaTextureType1D, cudaReadModeElementType> neighboursTexture;
+-texture<int, cudaTextureType1D, cudaReadModeElementType> vertexWeightsTexture;
++static __device__ cudaTextureObject_t neighbourRangesTexture;
++static __device__ cudaTextureObject_t neighboursTexture;
++static __device__ cudaTextureObject_t vertexWeightsTexture;
+ #ifndef LEAN
+-texture<float2, cudaTextureType1D, cudaReadModeElementType> coordinatesTexture;
++static __device__ cudaTextureObject_t coordinatesTexture;
+ #endif
+ 
+@@ -114,6 +116,6 @@
+ 	if (i >= nrVertices) return;
+ 	
+-	const int2 indices = tex1Dfetch(neighbourRangesTexture, i);
+-	const long wgt = tex1Dfetch(vertexWeightsTexture, i);
++	const int2 indices = tex1Dfetch<int2>(neighbourRangesTexture, i);
++	const long wgt = tex1Dfetch<int>(vertexWeightsTexture, i);
+ 
+ 	//Look at all blue vertices and let them make requests.
+@@ -127,5 +129,5 @@
+ 		{
+ 			//Only propose to red neighbours.
+-			const int2 ni = tex1Dfetch(neighboursTexture, j);
++			const int2 ni = tex1Dfetch<int2>(neighboursTexture, j);
+ 			const int nm = match[ni.x];
+ 
+@@ -137,5 +139,5 @@
+ 				{
+ 					//Propose to the heaviest neighbour.
+-					const long weight = twoOmega*(long)ni.y - wgt*(long)tex1Dfetch(vertexWeightsTexture, ni.x);
++					const long weight = twoOmega*(long)ni.y - wgt*(long)tex1Dfetch<int>(vertexWeightsTexture, ni.x);
+ 
+ 					if (weight > maxWeight)
+@@ -166,6 +168,6 @@
+ 	if (i >= nrVertices) return;
+ 	
+-	const int2 indices = tex1Dfetch(neighbourRangesTexture, i);
+-	const long wgt = tex1Dfetch(vertexWeightsTexture, i);
++	const int2 indices = tex1Dfetch<int2>(neighbourRangesTexture, i);
++	const long wgt = tex1Dfetch<int>(vertexWeightsTexture, i);
+ 
+ 	//Look at all red vertices.
+@@ -178,10 +180,10 @@
+ 		for (int j = indices.x; j < indices.y; ++j)
+ 		{
+-			const int2 ni = tex1Dfetch(neighboursTexture, j);
++			const int2 ni = tex1Dfetch<int2>(neighboursTexture, j);
+ 
+ 			//Only respond to blue neighbours.
+ 			if (match[ni.x] == 0)
+ 			{
+-				const long weight = twoOmega*(long)ni.y - wgt*(long)tex1Dfetch(vertexWeightsTexture, ni.x);
++				const long weight = twoOmega*(long)ni.y - wgt*(long)tex1Dfetch<int>(vertexWeightsTexture, ni.x);
+ 
+ 				if (weight > maxWeight)
+@@ -236,5 +238,5 @@
+ 	if (i >= nrVertices) return;
+ 	
+-	const int2 indices = tex1Dfetch(neighbourRangesTexture, i);
++	const int2 indices = tex1Dfetch<int2>(neighbourRangesTexture, i);
+ 	const long wgt = indices.y - indices.x;
+ 	const int m = match[i];
+@@ -247,6 +249,6 @@
+ 		for (int j = indices.x; j < indices.y; ++j)
+ 		{
+-			const int2 ni = tex1Dfetch(neighboursTexture, j);
+-			const int2 nindices = tex1Dfetch(neighbourRangesTexture, ni.x);
++			const int2 ni = tex1Dfetch<int2>(neighboursTexture, j);
++			const int2 nindices = tex1Dfetch<int2>(neighbourRangesTexture, ni.x);
+ 
+ 			neighbourDegrees += nindices.y - nindices.x;
+@@ -265,6 +267,6 @@
+ 	if (i >= nrVertices) return;
+ 	
+-	const int2 indices = tex1Dfetch(neighbourRangesTexture, i);
+-	const long wgt = tex1Dfetch(vertexWeightsTexture, i);
++	const int2 indices = tex1Dfetch<int2>(neighbourRangesTexture, i);
++	const long wgt = tex1Dfetch<int>(vertexWeightsTexture, i);
+ 	
+ 	//Non-satellites are skipped.
+@@ -277,10 +279,10 @@
+ 	for (int j = indices.x; j < indices.y; ++j)
+ 	{
+-		const int2 ni = tex1Dfetch(neighboursTexture, j);
++		const int2 ni = tex1Dfetch<int2>(neighboursTexture, j);
+ 
+ 		if (requests[ni.x] != 0)
+ 		{
+ 			//Match to the heaviest non-satellite neighbour.
+-			const long weight = twoOmega*(long)ni.y - wgt*(long)tex1Dfetch(vertexWeightsTexture, ni.x);
++			const long weight = twoOmega*(long)ni.y - wgt*(long)tex1Dfetch<int>(vertexWeightsTexture, ni.x);
+ 
+ 			if (weight > maxWeight)
+@@ -310,5 +312,5 @@
+ 	for (int j = ki.x; j < ki.y; ++j)
+ 	{
+-		w += tex1Dfetch(vertexWeightsTexture, permute[j]);
++		w += tex1Dfetch<int>(vertexWeightsTexture, permute[j]);
+ 	}
+ 	
+@@ -329,5 +331,5 @@
+ 	for (int j = ki.x; j < ki.y; ++j)
+ 	{
+-		const float2 dc = tex1Dfetch(coordinatesTexture, permute[j]);
++		const float2 dc = tex1Dfetch<float2>(coordinatesTexture, permute[j]);
+ 		
+ 		c.x += dc.x;
+@@ -353,5 +355,5 @@
+ 	for (int j = ki.x; j < ki.y; ++j)
+ 	{
+-		const int2 r = tex1Dfetch(neighbourRangesTexture, permute[j]);
++		const int2 r = tex1Dfetch<int2>(neighbourRangesTexture, permute[j]);
+ 		
+ 		s += r.y - r.x;
+@@ -373,9 +375,9 @@
+ 	for (int j = ki.x; j < ki.y; ++j)
+ 	{
+-		const int2 r = tex1Dfetch(neighbourRangesTexture, permute[j]);
++		const int2 r = tex1Dfetch<int2>(neighbourRangesTexture, permute[j]);
+ 		
+ 		for (int k = r.x; k < r.y; ++k)
+ 		{
+-			neighbours[count++] = tex1Dfetch(neighboursTexture, k);
++			neighbours[count++] = tex1Dfetch<int2>(neighboursTexture, k);
+ 		}
+ 	}
+@@ -498,6 +500,6 @@
+ 	if (i >= nrVertices) return;
+ 	
+-	const int2 indices = tex1Dfetch(neighbourRangesTexture, i);
+-	const long wgt = tex1Dfetch(vertexWeightsTexture, i);
++	const int2 indices = tex1Dfetch<int2>(neighbourRangesTexture, i);
++	const long wgt = tex1Dfetch<int>(vertexWeightsTexture, i);
+ 	long extWgt = 0;
+ 
+@@ -505,5 +507,5 @@
+ 	for (int j = indices.x; j < indices.y; ++j)
+ 	{
+-		const int2 ni = tex1Dfetch(neighboursTexture, j);
++		const int2 ni = tex1Dfetch<int2>(neighboursTexture, j);
+ 		
+ 		extWgt += (long)ni.y;
+@@ -705,26 +707,14 @@
+ 	cudaChannelFormatDesc neighbourRangesTextureDesc = cudaCreateChannelDesc<int2>();
+ 
+-	neighbourRangesTexture.addressMode[0] = cudaAddressModeWrap;
+-	neighbourRangesTexture.filterMode = cudaFilterModePoint;
+-	neighbourRangesTexture.normalized = false;
+ 	
+ 	cudaChannelFormatDesc neighboursTextureDesc = cudaCreateChannelDesc<int2>();
+ 
+-	neighboursTexture.addressMode[0] = cudaAddressModeWrap;
+-	neighboursTexture.filterMode = cudaFilterModePoint;
+-	neighboursTexture.normalized = false;
+ 	
+ 	cudaChannelFormatDesc vertexWeightsTextureDesc = cudaCreateChannelDesc<int>();
+ 
+-	vertexWeightsTexture.addressMode[0] = cudaAddressModeWrap;
+-	vertexWeightsTexture.filterMode = cudaFilterModePoint;
+-	vertexWeightsTexture.normalized = false;
+ 	
+ #ifndef LEAN
+ 	cudaChannelFormatDesc coordinatesTextureDesc = cudaCreateChannelDesc<float2>();
+ 
+-	coordinatesTexture.addressMode[0] = cudaAddressModeWrap;
+-	coordinatesTexture.filterMode = cudaFilterModePoint;
+-	coordinatesTexture.normalized = false;
+ #endif
+ 	
+@@ -780,9 +770,9 @@
+ 		
+ 		//Bind textures.
+-		cudaBindTexture(0, neighbourRangesTexture, raw_pointer_cast(&d_neighbourRanges[cur][0]), neighbourRangesTextureDesc, sizeof(int2)*d_neighbourRanges[cur].size());
+-		cudaBindTexture(0, neighboursTexture, raw_pointer_cast(&d_neighbours[cur][0]), neighboursTextureDesc, sizeof(int2)*d_neighbours[cur].size());
+-		cudaBindTexture(0, vertexWeightsTexture, raw_pointer_cast(&d_vertexWeights[cur][0]), vertexWeightsTextureDesc, sizeof(int2)*d_vertexWeights[cur].size());
++		bench_texture::linear(neighbourRangesTexture, raw_pointer_cast(&d_neighbourRanges[cur][0]), neighbourRangesTextureDesc, sizeof(int2)*d_neighbourRanges[cur].size());
++		bench_texture::linear(neighboursTexture, raw_pointer_cast(&d_neighbours[cur][0]), neighboursTextureDesc, sizeof(int2)*d_neighbours[cur].size());
++		bench_texture::linear(vertexWeightsTexture, raw_pointer_cast(&d_vertexWeights[cur][0]), vertexWeightsTextureDesc, sizeof(int)*d_vertexWeights[cur].size());
+ #ifndef LEAN
+-		cudaBindTexture(0, coordinatesTexture, raw_pointer_cast(&d_coordinates[cur][0]), coordinatesTextureDesc, sizeof(int2)*d_coordinates[cur].size());
++		bench_texture::linear(coordinatesTexture, raw_pointer_cast(&d_coordinates[cur][0]), coordinatesTextureDesc, sizeof(int2)*d_coordinates[cur].size());
+ #endif
+ 		
+@@ -931,9 +921,9 @@
+ 		//Unbind textures.
+ #ifndef LEAN
+-		cudaUnbindTexture(coordinatesTexture);
+-#endif
+-		cudaUnbindTexture(vertexWeightsTexture);
+-		cudaUnbindTexture(neighboursTexture);
+-		cudaUnbindTexture(neighbourRangesTexture);
++		bench_texture::release(coordinatesTexture);
++#endif
++		bench_texture::release(vertexWeightsTexture);
++		bench_texture::release(neighboursTexture);
++		bench_texture::release(neighbourRangesTexture);
+ 		
+ 		//Descend.
