@@ -12,3 +12,4 @@
 !/.gitattributes
 !/prepare-graph-deps.sh
 !/classic.py
+!/prepare-inputs.sh

@@ -4,7 +4,7 @@ Build and run the CUDA applications in Rodinia 3.1, PolyBench-ACC, Mars, GraphAp
 
 ## Build and run
 
-Place the following directories under one parent and set `BENCH_ROOT` to its absolute path. On XMU the parent is `~/nvidiagds/simulators/gpgpu-bench`. The checkout containing this Makefile can live separately.
+A fresh clone downloads the required suites and input data into the checkout on the first build or check. The downloader verifies each new suite against its pinned source and input fingerprints before making it available to the build. For an existing installation, set `BENCH_ROOT` to the parent containing the directories below.
 
 | Directory | Source |
 | --- | --- |
@@ -14,20 +14,21 @@ Place the following directories under one parent and set `BENCH_ROOT` to its abs
 | `GraphBench` | GraphApplications at revision `8b91028`, with its supplied graphs and images. [GraphApplications](https://github.com/qiuminxu/GraphApplications/tree/8b910288c0966af856b23bb24127c3cd43fb7a61) |
 | `Tango` | Tango-DNNbench at revision `59db699`, including each model's `GPU/<model>/data` directory. [Tango-DNNbench](https://gitlab.com/Tango-DNNbench/Tango/-/tree/59db69914bf5391b8f39b8b8463482794afe3956) |
 
-Install GNU Make, GCC/G++, Python 3.8+, GNU patch, the CUDA toolkit and the Boost program-options and iostreams development libraries. Graph GCL and MIS prepare their user-local dependencies under `$BENCH_ROOT/.graph-deps` on demand. The setup script uses Bash, curl, tar, sha256sum and flock. It pins oneTBB 2020.3 and two CUSP revisions to match the Thrust headers in CUDA 11.8 and 12.8.
+Install GNU Make, GCC/G++, Python 3.8+, GNU patch, curl, tar with gzip and bzip2, unzip, sha256sum, flock, the CUDA toolkit and the Boost program-options and iostreams development libraries. Graph GCL and MIS prepare their user-local dependencies under `.graph-deps/` alongside the five suite directories on demand. The setup script uses Bash, curl, tar, sha256sum and flock. It pins oneTBB 2020.3 and two CUSP revisions to match the Thrust headers in CUDA 11.8 and 12.8.
 
-Clone into any writable directory. In this example, `bench-runner` is the new checkout and `BENCH_ROOT` points at the existing external suite trees on XMU.
+On XMU, clone into an empty directory and select the Ada GPU and toolkit. With `BENCH_ROOT` and `BENCH_DEPS` unset, the checkout holds all downloaded sources, datasets and graph dependencies.
 
 ```sh
-git clone git@github.com:wang121201/gpgpu-bench.git bench-runner
-cd bench-runner
-export BENCH_ROOT="$HOME/nvidiagds/simulators/gpgpu-bench"
+git clone git@github.com:wang121201/gpgpu-bench.git .
+unset BENCH_ROOT BENCH_DEPS
 export CUDA_HOME=/usr/local/cuda-12.8
 export CUDA_VISIBLE_DEVICES=3
-make verify-inputs
-make -j32 check
+make -j32
 make -j32 check-extra
+make verify-inputs
 ```
+
+Use `make prepare` to download all five suites without compiling. Each new suite is staged under `.downloads/`, verified, and installed by a rename. Later invocations reuse existing suite directories. `make verify-inputs` rechecks the installed files. Initial setup requires HTTPS access to the upstream distributions and the pinned graph dependencies.
 
 The default goal is `check`, so `make -j32` also builds and checks the default cases. GNU Make schedules up to 32 independent workload builds. Each workload compiles its translation units in order. Each target then runs its GPU checks one at a time on the selected GPU. For binaries and launchers only, use `make -j32 build`. Plain `make` builds serially. The defaults are `CUDA_HOME=/usr/local/cuda-11.8` and `CUDA_ARCH=sm_89`.
 

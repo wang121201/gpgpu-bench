@@ -67,7 +67,11 @@ def fingerprint(files):
 
 def main():
     ok = True
-    for suite in SUITES:
+    requested = sys.argv[1:] or SUITES
+    for suite in requested:
+        if suite not in SUITES:
+            print(f"Unknown suite: {suite}", file=sys.stderr)
+            return 2
         try:
             paths = inputs(suite)
             actual = fingerprint(paths)

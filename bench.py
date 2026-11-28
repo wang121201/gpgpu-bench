@@ -234,12 +234,19 @@ def main():
         parser.error(f"nvcc missing from {CUDA}/bin; set CUDA_HOME")
     if opts.action in ("check", "check-extra"):
         check_gpu(parser)
+    suites = {suite for suite, _, _ in selected}
+    if "mars" in suites or any(suite == "graph" and name in ("APSP", "GCU", "PR") for suite, name, _ in selected):
+        suites.add("rodinia")  # These applications include headers bundled with Rodinia.
+    env = dict(os.environ, BENCH_ROOT=str(ROOT), PYTHON=sys.executable)
+    prepared = subprocess.run([HERE / "prepare-inputs.sh", *sorted(suites)], env=env)
+    if prepared.returncode:
+        return 1
     base = HERE / ".build"
     base.mkdir(exist_ok=True)
     run = Path(tempfile.mkdtemp(prefix=opts.action + "-", dir=base))
     print(f"Artifacts: {run}", flush=True)
     keys = [f"compile/{suite}/{name}" for suite, name, _ in selected]
-    env = dict(os.environ, BENCH_ACTION=opts.action, BENCH_RUN=str(run))
+    env.update(BENCH_ACTION=opts.action, BENCH_RUN=str(run))
     # Pass GNU Make's inherited jobserver descriptors to the compilation submake.
     compiled = subprocess.run([os.environ.get("MAKE", "make"), "--no-print-directory",
                                "-k", "PYTHON=" + sys.executable, *keys], cwd=HERE, env=env,

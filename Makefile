@@ -21,6 +21,10 @@ endif
 list:
 	$(PYTHON) bench.py $@ $(CASES)
 
+.PHONY: prepare
+prepare:
+	PYTHON="$(PYTHON)" ./prepare-inputs.sh
+
 .PHONY: verify-inputs
 verify-inputs:
 	$(PYTHON) verify_inputs.py
