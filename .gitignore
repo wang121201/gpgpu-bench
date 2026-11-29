@@ -9,3 +9,5 @@
 !/scripts/*.sh
 !/patches/
 !/patches/*.patch
+!/docs/
+!/docs/workload-status.md

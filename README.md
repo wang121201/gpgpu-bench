@@ -48,6 +48,8 @@ Each build or check invocation prints a fresh directory under `.build/`. Each ca
 
 ## Native coverage on XMU
 
+For the results of each executable on both toolkits, its inputs, and optional programs tested separately, see the [per-workload status report](docs/workload-status.md).
+
 | Suite | Default | Additional | What the runs check |
 | --- | ---: | ---: | --- |
 | Rodinia 3.1 | 28 | 24 | Includes all four CFD binaries, both particle filters and both SRAD versions. BFS checks every distance, Gaussian checks the linear-system residual, and CFD checks all output rows. Other cases use built-in checks, output files or completion markers. Additional cases include 193K CFD, 819,200-point k-means and a 1,024 × 1,024 image using the 9/7 wavelet transform. |
